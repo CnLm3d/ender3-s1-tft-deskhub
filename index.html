@@ -77,7 +77,8 @@
       <a href="#pinler">🔌 PCB Pinout &amp; Tablolar</a>
       <a href="#encoder">🎛️ Encoder Kontrolleri</a>
       <a href="#gelistirme">🛠️ Geliştirme Süreci (DWIN→X2)</a>
-      <a href="#tft">💾 Özel .tft &amp; SSS</a>
+      <a href="#tft">💾 Hazır .tft &amp; SSS</a>
+      <a href="#kasa">📦 3D Baskı Kasa (STL)</a>
     </nav>
     <div class="side-actions">
       <button class="btn" id="themeBtn" onclick="toggleTheme()">☀️ Aydınlık / Karanlık</button>
@@ -122,8 +123,9 @@
             <span slot="unsupported" style="color:var(--err);font-size:13px;font-weight:700;">Bu tarayıcı WebSerial desteklemiyor — Chrome veya Edge kullanın.</span>
             <span slot="not-allowed" style="color:var(--err);font-size:13px;font-weight:700;">HTTPS/WebSerial izni gerekli.</span>
           </esp-web-install-button>
+          <a class="btn ok" href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/download/v1.0.0/deskhub.tft">deskhub.tft İndir (513 KB)</a>
           <a class="btn amb" href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/download/v1.0.0/esp32_deskhub_v1.0.0_esp32dev_ender3s1_tjc_OTA.bin">OTA .bin İndir</a>
-          <a class="btn pri" href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/download/v1.0.0/tjc_hmi_source_v1.0.0.zip">HMI + PNG (.zip)</a>
+          <a class="btn pri" href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/download/v1.0.0/ender3_s1_deskhub_enclosure_stl_v1.0.0.zip">3D Kasa (.stl zip)</a>
         </div>
       </div>
 
@@ -313,22 +315,44 @@
     </section>
 
     <section id="tft">
-      <h2>💾 Özel <code>deskhub.tft</code> Ekran Yazılımı Yükleme &amp; SSS</h2>
-      <p class="lead">Ender 3 S1 ekranına ilk kurulumda MicroSD kart ile 1 kez <code>.tft</code> yüklenir. Projede <code>tjc_hmi/deskhub.HMI</code> + 40 PNG + 4 UTF-8 Türkçe font hazırdır:</p>
+      <h2>💾 Hazır <code>deskhub.tft</code> Ekran Yazılımı Yükleme &amp; SSS</h2>
+      <p class="lead">Ender 3 S1 ekranına ilk kurulumda MicroSD kart ile 1 kez <code>.tft</code> yüklenir. Artık derleme yapmanıza gerek olmadan hazır <code>deskhub.tft</code> (513 KB) dosyasını direkt SD karta atabilirsiniz:</p>
       <img src="media/usart_hmi_fonts_guide.png" alt="USART HMI 384 Karakter Font Seçimi">
       <div style="margin-top:16px;">
         <details open>
-          <summary>1. Hazır deskhub.HMI ile .tft üretip SD karta nasıl yüklerim?</summary>
-          <p><code>tjc_hmi_source_v1.0.0.zip</code> içindeki <code>tjc_hmi/deskhub.HMI</code> dosyasını <strong>USART HMI</strong> ile açın → <strong>Compile</strong> → <strong>File → TFT file output</strong> deyin (yaklaşık 513 KB çıkacaktır). Dosyayı boş FAT32 microSD karta kopyalayıp ekrana takın, güç verin. <code>Update Successed</code> görünce gücü kesin ve SD kartı çıkarın.</p>
+          <summary>1. En Hızlı Yol: Hazır deskhub.tft nasıl yüklenir? (Derleme Yok)</summary>
+          <p><a href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/download/v1.0.0/deskhub.tft"><strong>deskhub.tft (513 KB)</strong></a> dosyasını indirin → boş FAT32 microSD kartın ana dizinine kopyalayın (başka <code>.tft</code> olmasın) → ekrana takıp güç verin → <code>Update Successed</code> görünce gücü kesin ve SD kartı çıkarın.</p>
         </details>
         <details>
-          <summary>2. "files is too large for destination device" hatası alırsam?</summary>
+          <summary>2. Arayüzü kendim düzenlemek istersem ne indireyim?</summary>
+          <p>Releases v1.0.0 içindeki <a href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/download/v1.0.0/USARTHMIsetup_1.68.3.zip"><strong>USARTHMIsetup_1.68.3.zip</strong></a> aracını kurup <a href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/download/v1.0.0/tjc_hmi_source_v1.0.0.zip"><strong>tjc_hmi_source_v1.0.0.zip</strong></a> içindeki <code>deskhub.HMI</code> projesini açın (40 PNG + 4 UTF-8 font hazır) → Compile → TFT file output.</p>
+        </details>
+        <details>
+          <summary>3. "files is too large for destination device" hatası alırsam?</summary>
           <p>Font oluşturucuda <code>所有字符 (56.338)</code> seçili kalmıştır. Üstteki ekran görüntüsündeki gibi yalnızca ilk 3 kutuyu (<code>01</code>, <code>02</code>, <code>03</code> = <strong>384 karakter</strong>) seçip <code>utf-8</code> olarak üretin.</p>
         </details>
         <details>
-          <summary>3. Wi-Fi ayarlarını nasıl yaparım / sıfırlarım?</summary>
+          <summary>4. Wi-Fi ayarlarını nasıl yaparım / sıfırlarım?</summary>
           <p>Cihaz açılırken rotary encoder butonuna veya ESP32 <code>BOOT (GPIO 0)</code> tuşuna ~1.5 sn basılı tutun → <code>ESP32-DeskHub</code> ağına bağlanıp <code>192.168.4.1</code> üzerinden Wi-Fi ve il (81 il hazır) seçebilirsiniz.</p>
         </details>
+      </div>
+    </section>
+
+    <section id="kasa">
+      <h2>📦 3D Baskı Masaüstü Kasa (STL Paketi)</h2>
+      <p class="lead">Ender 3 S1 4.3" ekranı ve ESP32 DevKit kartını tek gövdede toplayan 3 parçalı, yandan panjur havalandırmalı masaüstü kasa tasarımı (PLA / PETG, <code>0.2 mm</code> katman, <code>%15–20</code> dolgu):</p>
+      <img src="media/enclosure_preview.png" alt="Ender 3 S1 3D Baskı Kasa Önizleme">
+      <table style="margin-top:14px;">
+        <thead><tr><th>STL Dosyası</th><th>Parça</th><th>Boyut (X × Y × Z)</th><th>Baskı Notu</th></tr></thead>
+        <tbody>
+          <tr><td><code>ender3_s1_tft_case.stl</code></td><td>Ana Gövde</td><td><code>157.5 × 91.5 × 60.0 mm</code></td><td>4600 üçgen • Yandan havalandırma panjurlu</td></tr>
+          <tr><td><code>ender3_s1_tft_case_lid.stl</code></td><td>Arka Kapak</td><td><code>152.5 × 85.5 × 2.4 mm</code></td><td>448 üçgen • USB/güç çıkış kesimli kapak</td></tr>
+          <tr><td><code>ender3_s1_tft_base.stl</code></td><td>Masaüstü Taban</td><td><code>139.5 × 17.4 × 57.0 mm</code></td><td>328 üçgen • Eğimli masaüstü standı</td></tr>
+        </tbody>
+      </table>
+      <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
+        <a class="btn ok" href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/download/v1.0.0/ender3_s1_deskhub_enclosure_stl_v1.0.0.zip">📦 Tüm STL Dosyalarını İndir (.zip)</a>
+        <a class="btn amb" href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/download/v1.0.0/USARTHMIsetup_1.68.3.zip">🛠️ USART HMI v1.68.3 İndir (.zip)</a>
       </div>
     </section>
   </main>
