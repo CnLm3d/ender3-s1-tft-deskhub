@@ -1,0 +1,16 @@
+{
+  "name": "Ender 3 S1 TFT DeskHub v1.0.0 (TJC4827X243_011N 4.3\")",
+  "version": "1.0.0",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "parts": [
+        {
+          "path": "firmware/esp32_deskhub_v1.0.0_esp32dev_ender3s1_tjc_FULL_USB_0x0.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}
