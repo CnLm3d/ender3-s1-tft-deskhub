@@ -4,9 +4,10 @@
 *.bin
 *.elf
 *.pyc
+*.zip
 __pycache__/
 Thumbs.db
 .DS_Store
 include/secrets.h
 release_*/
-tjc_hmi/*.tft
+local_tools/

@@ -1,16 +1,21 @@
-# USART HMI ile `deskhub.tft` Derleme ve SD Kart Yükleme Rehberi
+# USART HMI ile `deskhub.tft` Yükleme ve Derleme Rehberi
 
 Ender 3 S1 ekranına (`TJC4827X243_011N` / `P04`) sadece **ilk kurulumda 1 kez** microSD kart üzerinden `.tft` ekran yazılımı yüklenir. Sonraki tüm uygulama güncellemeleri ESP32 Wi-Fi OTA ile yapılır.
 
-## Yöntem A — Hazır Proje Dosyasını Açıp Dışa Aktarma (En Hızlı)
-1. **USART HMI** programını açın (`1.68.x` veya üzeri).
-2. `File → Open` (Ctrl+O) ile repodaki [`tjc_hmi/deskhub.HMI`](../../tjc_hmi/deskhub.HMI) dosyasını açın.
+## Yöntem 0 — En Hızlı (Derleme Gerektirmez: Hazır `deskhub.tft`)
+1. Repodaki [`tjc_hmi/deskhub.tft`](../../tjc_hmi/deskhub.tft) dosyasını (veya [Releases v1.0.0](https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/tag/v1.0.0) içinden `deskhub.tft` — `513 KB`) indirin.
+2. Boş **FAT32** formatlı microSD kartın ana dizinine kopyalayın (kartta başka `.tft` olmamalıdır).
+3. Ekranın gücünü kesin, microSD kartı arka yuvaya takın ve güç verin.
+4. Ekranda **`Update Successed`** yazısı çıkınca gücü kesin, **microSD kartı çıkarın** ve tekrar açın.
+
+---
+
+## Yöntem A — Hazır `.HMI` Projesini Açıp Düzenleme / Dışa Aktarma
+1. [Releases v1.0.0](https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/tag/v1.0.0) içindeki **`USARTHMIsetup_1.68.3.zip`** kurulum dosyasından **USART HMI** programını kurup açın.
+2. `File → Open` (`Ctrl+O`) ile repodaki [`tjc_hmi/deskhub.HMI`](../../tjc_hmi/deskhub.HMI) dosyasını açın.
    - İçinde `page0`, 4 adet 384-karakter UTF-8 font (`0..3`) ve 40 adet stüdyo PNG (`00..39`) hazır gelir.
 3. Üst araç çubuğundan **`Compile`** (`编译`) butonuna tıklayın (`0 Error` görmelisiniz).
-4. **`File → TFT file output`** (`文件 → TFT文件输出`) menüsünden `deskhub.tft` (~513 KB) dosyasını kaydedin.
-5. `deskhub.tft` dosyasını **FAT32** formatlı boş microSD kartın ana dizinine kopyalayın (kartta başka `.tft` olmasın).
-6. Ekranın gücünü kesin, microSD kartı arka yuvaya takın ve güç verin.
-7. Ekranda **`Update Successed`** yazısı çıkınca gücü kesin, **microSD kartı çıkarın** ve tekrar açın.
+4. **`File → TFT file output`** (`文件 → TFT文件输出`) menüsünden `.tft` dosyasını kaydedin ve Yöntem 0 adımlarıyla SD karta yükleyin.
 
 ---
 

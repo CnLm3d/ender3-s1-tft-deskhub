@@ -122,12 +122,28 @@ Ender 3 S1 ekranının arka yüzündeki standart **2×5 10-Pin IDC** soketi ekra
 2. ESP32'yi USB kablosuyla bağlayın → **"USB ile Tarayıcıdan Yükle"** butonuna tıklayın (`*_FULL_USB_0x0.bin` `0x0` adresinden Bootloader + Partition + Uygulama olarak yazılır).
 3. İsterseniz [Releases v1.0.0](https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/tag/v1.0.0) içinden `.bin` dosyalarını indirip `esptool` veya Web UI OTA (`/api/ota`) ile de yükleyebilirsiniz.
 
-### Adım 2 — Ekran `.tft` Yazılımını Yükleme (Sadece 1 Kez)
-1. [Releases v1.0.0](https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/tag/v1.0.0) sayfasındaki `tjc_hmi_source_v1.0.0.zip` (veya repodaki [`tjc_hmi/`](tjc_hmi)) içinden **`deskhub.HMI`** dosyasını **USART HMI** ile açın (tüm 40 PNG ve 4 adet 384-karakter UTF-8 font projede hazırdır) → **Compile** → **File → TFT file output** ile `.tft` dışa aktarın.
-2. Oluşan `.tft` dosyasını boş **FAT32 microSD** kartın köküne atıp ekran arka yuvasına takın, güç verin.
-3. **`Update Successed`** yazısını görünce gücü kesin, **SD kartı çıkarın** ve yeniden çalıştırın.
+### Adım 2 — Ekran `.tft` Yazılımını Yükleme (Sadece 1 Kez — 10 Saniye!)
+1. **En Hızlı Yol (Derleme Gerektirmez):** Doğrudan [`tjc_hmi/deskhub.tft`](tjc_hmi/deskhub.tft) dosyasını (veya [Releases v1.0.0](https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/tag/v1.0.0) içinden `deskhub.tft` — `513 KB`) indirin.
+2. Boş **FAT32 microSD** kartın ana dizinine `deskhub.tft` dosyasını kopyalayın (kartta başka `.tft` olmasın) ve ekranın arka yuvasına takıp güç verin.
+3. Ekranda **`Update Successed`** yazısı çıkınca gücü kesin, **SD kartı çıkarın** ve tekrar açın.
 
-> Detaylı resimli kurulum adımları: [USART HMI Ekran Derleme Rehberi](docs/wiki/USART-HMI-TFT-Derleme.md)
+> 🛠️ **Özelleştirmek İsteyenler İçin:** [Releases v1.0.0](https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/tag/v1.0.0) içindeki **`USARTHMIsetup_1.68.3.zip`** kurulum paketini indirip repodaki [`tjc_hmi/deskhub.HMI`](tjc_hmi/deskhub.HMI) projesini düzenleyebilirsiniz ([Detaylı Rehber](docs/wiki/USART-HMI-TFT-Derleme.md)).
+
+---
+
+## 3D Baskı Masaüstü Kasa (`enclosure/`)
+
+Ender 3 S1 `4.3"` ekranını + ESP32 DevKit kartını şık, panjur havalandırmalı bir masaüstü istasyonuna dönüştüren 3 parçalı STL seti:
+
+![3D Baskı Kasa Önizleme](docs/media/enclosure_preview.png)
+
+| Dosya | Parça | Boyut (`X × Y × Z`) | Önerilen Baskı |
+|:---|:---|:---:|:---|
+| [`enclosure/ender3_s1_tft_case.stl`](enclosure/ender3_s1_tft_case.stl) | Ana Gövde | `157.5 × 91.5 × 60.0 mm` | PLA / PETG, `0.2 mm`, `%15–20` |
+| [`enclosure/ender3_s1_tft_case_lid.stl`](enclosure/ender3_s1_tft_case_lid.stl) | Arka Kapak | `152.5 × 85.5 × 2.4 mm` | Düz yatırarak, `0.2 mm` |
+| [`enclosure/ender3_s1_tft_base.stl`](enclosure/ender3_s1_tft_base.stl) | Masaüstü Taban | `139.5 × 17.4 × 57.0 mm` | `0.2 mm`, `%20` dolgu |
+
+- **Toplam Kasa + Taban Boyutu:** `157.5 × 108 × 60 mm` • **Paket İndir:** [Releases v1.0.0 (`ender3_s1_deskhub_enclosure_stl_v1.0.0.zip`)](https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/tag/v1.0.0) • [Kasa Detayları](enclosure/README.md)
 
 ---
 
@@ -175,7 +191,9 @@ flowchart LR
 - [`src/ui_tjc.cpp`](src/ui_tjc.cpp) — 5 saat teması, 8-adımlı flip animasyonu, 12-kare Mario, Tetris ve sayfalar
 - [`src/encoder_input.cpp`](src/encoder_input.cpp) — Quadrature kesme + `CLICK / DOUBLE_CLICK / LONG_PRESS / PRESS_CCW / PRESS_CW`
 - [`tools/gen_tjc_assets.py`](tools/gen_tjc_assets.py) — 40 stüdyo PNG varlığı (`tjc_hmi/pics/00..39`) üreticisi
+- [`tjc_hmi/deskhub.tft`](tjc_hmi/deskhub.tft) — SD kartla tek seferlik yüklemeye hazır `513 KB` ekran yazılımı
 - [`tjc_hmi/deskhub.HMI`](tjc_hmi/deskhub.HMI) — Derlemeye hazır USART HMI proje dosyası + [`tjc_hmi/fonts/`](tjc_hmi/fonts)
+- [`enclosure/`](enclosure) — 3 parçalı masaüstü 3D baskı STL dosyaları + [`tools/gen_enclosure_preview.py`](tools/gen_enclosure_preview.py)
 
 </details>
 
