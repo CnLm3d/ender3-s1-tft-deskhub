@@ -17,7 +17,12 @@ uint8_t voltageToPercent(float v) {
 }
 
 void sampleNow() {
+#if defined(CYD_2432S028R) || defined(ESP_MUSE_PROTO)
 #ifdef CYD_2432S028R
+    constexpr int8_t BAT_ADC_PIN = CYD_BAT_ADC_PIN;
+#else
+    constexpr int8_t BAT_ADC_PIN = MUSE_BAT_ADC_PIN;
+#endif
     if (!g_enabled) {
         g_hasReading = false;
         g_voltage = 0.0f;
@@ -26,7 +31,7 @@ void sampleNow() {
     }
     uint32_t sumMv = 0;
     for (int i = 0; i < 8; ++i) {
-        sumMv += analogReadMilliVolts(CYD_BAT_ADC_PIN);
+        sumMv += analogReadMilliVolts(BAT_ADC_PIN);
     }
     const float rawV = (static_cast<float>(sumMv) / 8.0f) * 2.0f / 1000.0f;
     if (rawV < 2.20f) {
@@ -53,9 +58,14 @@ void sampleNow() {
 
 void batteryInit(bool enabled) {
     g_enabled = enabled;
+#if defined(CYD_2432S028R) || defined(ESP_MUSE_PROTO)
 #ifdef CYD_2432S028R
-    pinMode(CYD_BAT_ADC_PIN, INPUT);
-    analogSetPinAttenuation(CYD_BAT_ADC_PIN, ADC_11db);
+    constexpr int8_t BAT_ADC_PIN = CYD_BAT_ADC_PIN;
+#else
+    constexpr int8_t BAT_ADC_PIN = MUSE_BAT_ADC_PIN;
+#endif
+    pinMode(BAT_ADC_PIN, INPUT);
+    analogSetPinAttenuation(BAT_ADC_PIN, ADC_11db);
 #endif
     sampleNow();
     g_lastSampleMs = millis();

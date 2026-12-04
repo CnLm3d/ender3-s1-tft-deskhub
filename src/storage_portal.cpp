@@ -320,6 +320,13 @@ void loadConfig(DeviceConfig& cfg) {
     cfg.ledPin = prefs.getUChar("ledPin", DEFAULT_CYD_LED_PIN);
     cfg.batteryEnabled = prefs.getBool("batEn", true);
     cfg.ldrEnabled = prefs.getBool("ldrEn", true);
+#elif defined(ESP_MUSE_PROTO)
+    cfg.ledPin = prefs.getUChar("ledPin", DEFAULT_LED_PIN);
+    if (cfg.ledPin != 22 && cfg.ledPin != 27 && cfg.ledPin != 13) {
+        cfg.ledPin = DEFAULT_LED_PIN;
+    }
+    cfg.batteryEnabled = prefs.getBool("batEn", true);
+    cfg.ldrEnabled = prefs.getBool("ldrEn", false);
 #else
     cfg.ledPin = prefs.getUChar("ledPin", DEFAULT_LED_PIN);
     cfg.batteryEnabled = prefs.getBool("batEn", false);

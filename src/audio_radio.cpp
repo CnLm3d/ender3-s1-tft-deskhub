@@ -60,6 +60,9 @@ void stopI2S() {
     g_i2sRate = 0;
 #else
     if (g_i2sRunning) {
+#ifdef ESP_MUSE_PROTO
+        digitalWrite(PIN_AMP_EN, LOW);
+#endif
         g_i2s.end();
         g_i2sRunning = false;
         g_i2sRate = 0;
@@ -103,11 +106,19 @@ bool startI2S(uint32_t rate) {
             g_i2s.configureTX(rate, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
             g_i2sRate = rate;
         }
+#ifdef ESP_MUSE_PROTO
+        digitalWrite(PIN_AMP_EN, HIGH);
+#endif
         return true;
     }
     g_i2s.setPins(PIN_I2S_BCK, PIN_I2S_WS, PIN_I2S_DOUT);
     g_i2sRunning = g_i2s.begin(I2S_MODE_STD, rate, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
-    if (g_i2sRunning) g_i2sRate = rate;
+    if (g_i2sRunning) {
+        g_i2sRate = rate;
+#ifdef ESP_MUSE_PROTO
+        digitalWrite(PIN_AMP_EN, HIGH);
+#endif
+    }
     return g_i2sRunning;
 #endif
 }
@@ -209,6 +220,23 @@ void onMp3Pcm(MP3FrameInfo& info, short* pcm, size_t len, void* ref) {
         } else {
             const size_t n = min<size_t>(256, len - pos) & ~static_cast<size_t>(1);
             if (n == 0) break;
+#ifdef ESP_MUSE_PROTO
+            for (size_t i = 0; i < n; i += 2) {
+                int32_t l = (static_cast<int32_t>(pcm[pos + i]) * gainQ12) >> 12;
+                int32_t r = (static_cast<int32_t>(pcm[pos + i + 1]) * gainQ12) >> 12;
+                if (l > 32767) l = 32767;
+                else if (l < -32768) l = -32768;
+                if (r > 32767) r = 32767;
+                else if (r < -32768) r = -32768;
+                const int16_t m = static_cast<int16_t>((l + r) / 2);
+                outBuf[outSamples++] = m;
+                outBuf[outSamples++] = m;
+                const int32_t al = (l < 0) ? -l : l;
+                const int32_t ar = (r < 0) ? -r : r;
+                if (al > peakL) peakL = al;
+                if (ar > peakR) peakR = ar;
+            }
+#else
             for (size_t i = 0; i < n; ++i) {
                 int32_t s = (static_cast<int32_t>(pcm[pos + i]) * gainQ12) >> 12;
                 if (s > 32767) s = 32767;
@@ -221,6 +249,7 @@ void onMp3Pcm(MP3FrameInfo& info, short* pcm, size_t len, void* ref) {
                     if (a > peakR) peakR = a;
                 }
             }
+#endif
             pos += n;
         }
         g_i2s.write(reinterpret_cast<const uint8_t*>(outBuf), outSamples * sizeof(int16_t));
@@ -585,6 +614,11 @@ void radioTask(void* param) {
 
 void radioInit(const DeviceConfig& cfg) {
     ensureMuxes();
+#ifdef ESP_MUSE_PROTO
+    pinMode(PIN_AMP_EN, OUTPUT);
+    digitalWrite(PIN_AMP_EN, LOW);
+    pinMode(PIN_AMP_GAIN, INPUT); // ~9 dB mid gain
+#endif
     g_volPct = (cfg.volume > 100) ? 100 : cfg.volume;
     g_targetIdx = cfg.radioActiveIdx;
     radioUpdateStations(cfg);
@@ -734,7 +768,11 @@ void audioPlayChime() {
             for (int i = 0; i < chunk; ++i) {
                 const float t = static_cast<float>(idx + i) / 44100.0f;
                 const float env = 1.0f - static_cast<float>(idx + i) / totalFrames;
+#ifdef ESP_MUSE_PROTO
+                const int16_t s = static_cast<int16_t>(sinf(2.0f * 3.1415926f * f * t) * env * 5000.0f);
+#else
                 const int16_t s = static_cast<int16_t>(sinf(2.0f * 3.1415926f * f * t) * env * 9000.0f);
+#endif
                 buf[i * 2] = s;
                 buf[i * 2 + 1] = s;
             }

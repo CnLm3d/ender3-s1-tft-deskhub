@@ -149,6 +149,10 @@ const char WEB_UI_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
             "<option value=\"27\">Harici WS2812B (GPIO 27 · CN1)</option>"
             "<option value=\"22\">Harici WS2812B (GPIO 22 · P3)</option>"
             "<option value=\"4\">Harici WS2812B (GPIO 4)</option>"
+#elif defined(ESP_MUSE_PROTO)
+            "<option value=\"22\">MUSE Proto Dahili NeoPixel (GPIO 22)</option>"
+            "<option value=\"27\">Harici WS2812B (GPIO 27)</option>"
+            "<option value=\"13\">Harici WS2812B (GPIO 13)</option>"
 #else
             "<option value=\"4\">WS2812B Şerit (GPIO 4)</option>"
             "<option value=\"1\">WS2812B Şerit (GPIO 1)</option>"
@@ -751,6 +755,8 @@ void handleLed() {
     const uint8_t reqPin = static_cast<uint8_t>(doc["pin"] | g_cfgPtr->ledPin);
 #ifdef CYD_2432S028R
     if (reqPin == 0 || reqPin == 27 || reqPin == 22 || reqPin == 4) g_cfgPtr->ledPin = reqPin;
+#elif defined(ESP_MUSE_PROTO)
+    if (reqPin == 22 || reqPin == 27 || reqPin == 13) g_cfgPtr->ledPin = reqPin;
 #else
     g_cfgPtr->ledPin = reqPin;
 #endif

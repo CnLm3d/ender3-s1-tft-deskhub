@@ -35,6 +35,11 @@ uint8_t sanitizeLedPin(uint8_t reqPin) {
         return reqPin;
     }
     return DEFAULT_CYD_LED_PIN;
+#elif defined(ESP_MUSE_PROTO)
+    if (reqPin == 22 || reqPin == 27 || reqPin == 13) {
+        return reqPin;
+    }
+    return DEFAULT_LED_PIN;
 #else
     return (reqPin == 0) ? DEFAULT_LED_PIN : reqPin;
 #endif
