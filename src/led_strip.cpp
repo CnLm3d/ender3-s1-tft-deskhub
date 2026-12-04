@@ -200,17 +200,17 @@ void renderRadioVu(const RadioState& radio, uint8_t bri) {
     const float targetR = static_cast<float>(min<uint8_t>(100, radio.vuRight));
 
     g_vuDispL = (targetL > g_vuDispL)
-        ? (g_vuDispL + (targetL - g_vuDispL) * 0.55f)
-        : max(targetL, g_vuDispL - max(1.2f, (g_vuDispL - targetL) * 0.22f));
+        ? (g_vuDispL + (targetL - g_vuDispL) * 0.65f)
+        : max(targetL, g_vuDispL - max(1.8f, (g_vuDispL - targetL) * 0.35f));
     g_vuDispR = (targetR > g_vuDispR)
-        ? (g_vuDispR + (targetR - g_vuDispR) * 0.55f)
-        : max(targetR, g_vuDispR - max(1.2f, (g_vuDispR - targetR) * 0.22f));
+        ? (g_vuDispR + (targetR - g_vuDispR) * 0.65f)
+        : max(targetR, g_vuDispR - max(1.8f, (g_vuDispR - targetR) * 0.35f));
 
     if (g_vuDispL >= g_vuPeakHoldL) g_vuPeakHoldL = g_vuDispL;
-    else g_vuPeakHoldL = max(0.0f, g_vuPeakHoldL - 0.75f);
+    else g_vuPeakHoldL = max(0.0f, g_vuPeakHoldL - 1.1f);
 
     if (g_vuDispR >= g_vuPeakHoldR) g_vuPeakHoldR = g_vuDispR;
-    else g_vuPeakHoldR = max(0.0f, g_vuPeakHoldR - 0.75f);
+    else g_vuPeakHoldR = max(0.0f, g_vuPeakHoldR - 1.1f);
 
     clearPixels();
     if (g_ledCount <= 1) {

@@ -1746,7 +1746,7 @@ void uiTjcAiDraw(const DeviceConfig& cfg, const AiState& ai, int16_t scrollLine)
     // Bottom hint bar
     tjcFillRect(0, 242, SCREEN_W, 30, p.surface);
     tjcDrawHLine(0, 241, SCREEN_W, p.border);
-    tjcDrawText(240, 248, "Basılı Tut: Konuş  •  Çevir: Kaydır  •  2x Tık: Menü",
+    tjcDrawText(240, 248, "Basılı Tut: Konuş  •  Çevir: Kaydır  •  Bas+Sol: Çık",
                 TjcFont::F8X16, p.accent, p.surface, true, TjcAlign::CENTER);
     tjcUpdate();
 }

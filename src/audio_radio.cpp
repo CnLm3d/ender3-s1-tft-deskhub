@@ -42,8 +42,10 @@ volatile bool g_playing = false;
 RadioState g_radio{};
 libhelix::MP3DecoderHelix* g_mp3 = nullptr;
 uint32_t g_lastVuMs = 0;
-int32_t g_accPeakL = 0;
-int32_t g_accPeakR = 0;
+uint64_t g_accSqL = 0;
+uint64_t g_accSqR = 0;
+uint32_t g_accCntL = 0;
+uint32_t g_accCntR = 0;
 float g_smoothVuL = 0.0f;
 float g_smoothVuR = 0.0f;
 
@@ -138,8 +140,10 @@ void setStatus(bool playing, bool conn, bool err, const char* msg, const char* t
         if (!playing) {
             g_radio.vuLeft = 0;
             g_radio.vuRight = 0;
-            g_accPeakL = 0;
-            g_accPeakR = 0;
+            g_accSqL = 0;
+            g_accSqR = 0;
+            g_accCntL = 0;
+            g_accCntR = 0;
             g_smoothVuL = 0.0f;
             g_smoothVuR = 0.0f;
         }
@@ -161,8 +165,10 @@ void onMp3Pcm(MP3FrameInfo& info, short* pcm, size_t len, void* ref) {
 
 #ifdef CYD_2432S028R
     uint8_t dacBuf[256];
-    int32_t peakL = 0;
-    int32_t peakR = 0;
+    uint64_t sqL = 0;
+    uint64_t sqR = 0;
+    uint32_t cntL = 0;
+    uint32_t cntR = 0;
 
     size_t pos = 0;
     while (pos < len && !g_stopReq) {
@@ -171,9 +177,11 @@ void onMp3Pcm(MP3FrameInfo& info, short* pcm, size_t len, void* ref) {
             const size_t n = min<size_t>(256, len - pos);
             for (size_t i = 0; i < n; ++i) {
                 const int32_t rawS = static_cast<int32_t>(pcm[pos + i]);
-                const int32_t rawA = (rawS < 0) ? -rawS : rawS;
-                if (rawA > peakL) peakL = rawA;
-                if (rawA > peakR) peakR = rawA;
+                const uint64_t s2 = static_cast<uint64_t>(static_cast<int64_t>(rawS) * static_cast<int64_t>(rawS));
+                sqL += s2;
+                sqR += s2;
+                ++cntL;
+                ++cntR;
 
                 int32_t s = (rawS * gainQ12) >> 12;
                 if (s > 32767) s = 32767;
@@ -187,10 +195,10 @@ void onMp3Pcm(MP3FrameInfo& info, short* pcm, size_t len, void* ref) {
             for (size_t i = 0; i < n; i += 2) {
                 const int32_t rawL = static_cast<int32_t>(pcm[pos + i]);
                 const int32_t rawR = static_cast<int32_t>(pcm[pos + i + 1]);
-                const int32_t rawAL = (rawL < 0) ? -rawL : rawL;
-                const int32_t rawAR = (rawR < 0) ? -rawR : rawR;
-                if (rawAL > peakL) peakL = rawAL;
-                if (rawAR > peakR) peakR = rawAR;
+                sqL += static_cast<uint64_t>(static_cast<int64_t>(rawL) * static_cast<int64_t>(rawL));
+                sqR += static_cast<uint64_t>(static_cast<int64_t>(rawR) * static_cast<int64_t>(rawR));
+                ++cntL;
+                ++cntR;
 
                 int32_t l = (rawL * gainQ12) >> 12;
                 int32_t r = (rawR * gainQ12) >> 12;
@@ -210,8 +218,10 @@ void onMp3Pcm(MP3FrameInfo& info, short* pcm, size_t len, void* ref) {
     }
 #else
     int16_t outBuf[256];
-    int32_t peakL = 0;
-    int32_t peakR = 0;
+    uint64_t sqL = 0;
+    uint64_t sqR = 0;
+    uint32_t cntL = 0;
+    uint32_t cntR = 0;
 
     size_t pos = 0;
     while (pos < len && !g_stopReq) {
@@ -220,9 +230,11 @@ void onMp3Pcm(MP3FrameInfo& info, short* pcm, size_t len, void* ref) {
             const size_t n = min<size_t>(128, len - pos);
             for (size_t i = 0; i < n; ++i) {
                 const int32_t rawS = static_cast<int32_t>(pcm[pos + i]);
-                const int32_t rawA = (rawS < 0) ? -rawS : rawS;
-                if (rawA > peakL) peakL = rawA;
-                if (rawA > peakR) peakR = rawA;
+                const uint64_t s2 = static_cast<uint64_t>(static_cast<int64_t>(rawS) * static_cast<int64_t>(rawS));
+                sqL += s2;
+                sqR += s2;
+                ++cntL;
+                ++cntR;
 
                 int32_t s = (rawS * gainQ12) >> 12;
                 if (s > 32767) s = 32767;
@@ -239,10 +251,10 @@ void onMp3Pcm(MP3FrameInfo& info, short* pcm, size_t len, void* ref) {
             for (size_t i = 0; i < n; i += 2) {
                 const int32_t rawL = static_cast<int32_t>(pcm[pos + i]);
                 const int32_t rawR = static_cast<int32_t>(pcm[pos + i + 1]);
-                const int32_t rawAL = (rawL < 0) ? -rawL : rawL;
-                const int32_t rawAR = (rawR < 0) ? -rawR : rawR;
-                if (rawAL > peakL) peakL = rawAL;
-                if (rawAR > peakR) peakR = rawAR;
+                sqL += static_cast<uint64_t>(static_cast<int64_t>(rawL) * static_cast<int64_t>(rawL));
+                sqR += static_cast<uint64_t>(static_cast<int64_t>(rawR) * static_cast<int64_t>(rawR));
+                ++cntL;
+                ++cntR;
 
                 int32_t l = (rawL * gainQ12) >> 12;
                 int32_t r = (rawR * gainQ12) >> 12;
@@ -257,11 +269,13 @@ void onMp3Pcm(MP3FrameInfo& info, short* pcm, size_t len, void* ref) {
 #else
             for (size_t i = 0; i < n; ++i) {
                 const int32_t rawS = static_cast<int32_t>(pcm[pos + i]);
-                const int32_t rawA = (rawS < 0) ? -rawS : rawS;
+                const uint64_t s2 = static_cast<uint64_t>(static_cast<int64_t>(rawS) * static_cast<int64_t>(rawS));
                 if ((i & 1) == 0) {
-                    if (rawA > peakL) peakL = rawA;
+                    sqL += s2;
+                    ++cntL;
                 } else {
-                    if (rawA > peakR) peakR = rawA;
+                    sqR += s2;
+                    ++cntR;
                 }
 
                 int32_t s = (rawS * gainQ12) >> 12;
@@ -276,29 +290,38 @@ void onMp3Pcm(MP3FrameInfo& info, short* pcm, size_t len, void* ref) {
     }
 #endif
 
-    if (peakL > g_accPeakL) g_accPeakL = peakL;
-    if (peakR > g_accPeakR) g_accPeakR = peakR;
+    g_accSqL += sqL;
+    g_accSqR += sqR;
+    g_accCntL += cntL;
+    g_accCntR += cntR;
 
     const uint32_t now = millis();
     if ((now - g_lastVuMs) >= 30) {
         g_lastVuMs = now;
-        auto toVu = [](int32_t pk) -> float {
-            if (pk < 250) return 0.0f;
-            float norm = static_cast<float>(pk) / 25000.0f;
+        const float rmsL = (g_accCntL > 0) ? sqrtf(static_cast<float>(g_accSqL) / static_cast<float>(g_accCntL)) : 0.0f;
+        const float rmsR = (g_accCntR > 0) ? sqrtf(static_cast<float>(g_accSqR) / static_cast<float>(g_accCntR)) : 0.0f;
+        g_accSqL = 0;
+        g_accSqR = 0;
+        g_accCntL = 0;
+        g_accCntR = 0;
+
+        auto rmsToVu = [](float rms) -> float {
+            if (rms < 120.0f) return 0.0f;
+            const float db = 20.0f * log10f(rms / 32768.0f); // -48..0 dBFS
+            float norm = (db + 26.0f) / 22.0f;               // -26 dB -> 0.0, -4 dB -> 1.0
+            if (norm <= 0.0f) return 0.0f;
             if (norm > 1.0f) norm = 1.0f;
-            return powf(norm, 0.55f) * 100.0f;
+            return powf(norm, 1.35f) * 100.0f;
         };
-        const float targetL = toVu(g_accPeakL);
-        const float targetR = toVu(g_accPeakR);
-        g_accPeakL = 0;
-        g_accPeakR = 0;
+        const float targetL = rmsToVu(rmsL);
+        const float targetR = rmsToVu(rmsR);
 
         g_smoothVuL = (targetL > g_smoothVuL)
-            ? (g_smoothVuL + (targetL - g_smoothVuL) * 0.65f)
-            : max(targetL, g_smoothVuL * 0.80f - 1.5f);
+            ? (g_smoothVuL + (targetL - g_smoothVuL) * 0.72f)
+            : max(targetL, g_smoothVuL * 0.72f - 2.5f);
         g_smoothVuR = (targetR > g_smoothVuR)
-            ? (g_smoothVuR + (targetR - g_smoothVuR) * 0.65f)
-            : max(targetR, g_smoothVuR * 0.80f - 1.5f);
+            ? (g_smoothVuR + (targetR - g_smoothVuR) * 0.72f)
+            : max(targetR, g_smoothVuR * 0.72f - 2.5f);
 
         const uint8_t vuL = static_cast<uint8_t>(constrain(static_cast<int>(g_smoothVuL + 0.5f), 0, 100));
         const uint8_t vuR = static_cast<uint8_t>(constrain(static_cast<int>(g_smoothVuR + 0.5f), 0, 100));

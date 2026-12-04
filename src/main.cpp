@@ -493,7 +493,7 @@ void handleEncoderEvent(const EncoderEvent& ev, uint32_t now) {
         if (delta != 0) {
             g_aiScrollLine = max<int16_t>(0, g_aiScrollLine + delta);
             g_dirty = true;
-        } else if (ev.type == EncoderEventType::DOUBLE_CLICK || ev.type == EncoderEventType::PRESS_CCW) {
+        } else if (ev.type == EncoderEventType::PRESS_CCW) {
             aiCancel();
             g_aiPttRecording = false;
             g_aiPttPressStartMs = 0;
@@ -1213,7 +1213,7 @@ void loop() {
         if (down) {
             if (g_aiPttPressStartMs == 0) {
                 g_aiPttPressStartMs = now;
-            } else if (!g_aiPttRecording && (now - g_aiPttPressStartMs) >= 140) {
+            } else if (!g_aiPttRecording && (now - g_aiPttPressStartMs) >= 220) {
                 g_aiPttRecording = true;
                 g_aiScrollLine = 0;
                 aiStartRecording();
