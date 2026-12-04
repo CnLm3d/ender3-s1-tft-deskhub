@@ -1352,12 +1352,14 @@ void drawMusicMeterBars(const RadioState& radio) {
     const int activeL = radio.isPlaying ? ((radio.vuLeft * 8 + 5) / 100) : 0;
     const int activeR = radio.isPlaying ? ((radio.vuRight * 8 + 5) / 100) : 0;
 
+    // Center-out stereo: Left expands [7 -> 0], Right expands [8 -> 15]
     for (int i = 0; i < 8; ++i) {
         const uint16_t cL = (i < activeL) ? ((i >= 6) ? p.err : (i >= 4 ? p.accent2 : p.radio)) : p.border;
         const uint16_t cR = (i < activeR) ? ((i >= 6) ? p.err : (i >= 4 ? p.accent2 : p.radio)) : p.border;
-        tjcFillRect(mx + i * (segW + gap), my, segW, mh, cL);
-        tjcFillRect(mx + (i + 8) * (segW + gap) + 12, my, segW, mh, cR);
+        tjcFillRect(mx + (7 - i) * (segW + gap), my, segW, mh, cL);
+        tjcFillRect(mx + (8 + i) * (segW + gap) + 12, my, segW, mh, cR);
     }
+    tjcFillRect(mx + 8 * (segW + gap) + 3, my - 1, 2, mh + 2, p.muted);
 }
 
 void uiTjcMusicDrawMeter(const RadioState& radio) {

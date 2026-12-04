@@ -16,3 +16,16 @@ void radioSetVolume(uint8_t vol);
 bool radioIsPlaying();
 bool radioCopyState(RadioState& out);
 void audioPlayChime();
+
+#ifdef ESP_MUSE_PROTO
+struct MicTestResult {
+    bool ok;
+    char chan[8];
+    int32_t peakL;
+    int32_t peakR;
+    float rmsL;
+    float rmsR;
+    uint32_t frames;
+};
+bool audioRunMicEchoTest(MicTestResult& out);
+#endif

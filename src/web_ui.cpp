@@ -949,6 +949,25 @@ void webUiStart(DeviceConfig& cfg) {
         g_web.on("/api/led", HTTP_POST, handleLed);
         g_web.on("/api/config", HTTP_POST, handleConfigPost);
         g_web.on("/api/action", HTTP_POST, handleAction);
+#ifdef ESP_MUSE_PROTO
+        auto handleMicTest = []() {
+            MicTestResult res{};
+            audioRunMicEchoTest(res);
+            JsonDocument doc;
+            doc["ok"] = res.ok;
+            doc["chan"] = res.chan;
+            doc["peakL"] = res.peakL;
+            doc["peakR"] = res.peakR;
+            doc["rmsL"] = res.rmsL;
+            doc["rmsR"] = res.rmsR;
+            doc["frames"] = res.frames;
+            String out;
+            serializeJson(doc, out);
+            g_web.send(res.ok ? 200 : 500, "application/json", out);
+        };
+        g_web.on("/api/mictest", HTTP_GET, handleMicTest);
+        g_web.on("/api/mictest", HTTP_POST, handleMicTest);
+#endif
 #if HAS_WIFI_OTA
         g_web.on("/api/ota", HTTP_POST,
                  []() {

@@ -42,6 +42,10 @@ volatile bool g_playing = false;
 RadioState g_radio{};
 libhelix::MP3DecoderHelix* g_mp3 = nullptr;
 uint32_t g_lastVuMs = 0;
+int32_t g_accPeakL = 0;
+int32_t g_accPeakR = 0;
+float g_smoothVuL = 0.0f;
+float g_smoothVuR = 0.0f;
 
 void ensureMuxes() {
     if (!g_i2sMux) g_i2sMux = xSemaphoreCreateMutex();
@@ -134,6 +138,10 @@ void setStatus(bool playing, bool conn, bool err, const char* msg, const char* t
         if (!playing) {
             g_radio.vuLeft = 0;
             g_radio.vuRight = 0;
+            g_accPeakL = 0;
+            g_accPeakR = 0;
+            g_smoothVuL = 0.0f;
+            g_smoothVuR = 0.0f;
         }
         g_radio.updatedAtMs = millis();
         xSemaphoreGive(g_stateMux);
@@ -162,31 +170,36 @@ void onMp3Pcm(MP3FrameInfo& info, short* pcm, size_t len, void* ref) {
         if (mono) {
             const size_t n = min<size_t>(256, len - pos);
             for (size_t i = 0; i < n; ++i) {
-                int32_t s = (static_cast<int32_t>(pcm[pos + i]) * gainQ12) >> 12;
+                const int32_t rawS = static_cast<int32_t>(pcm[pos + i]);
+                const int32_t rawA = (rawS < 0) ? -rawS : rawS;
+                if (rawA > peakL) peakL = rawA;
+                if (rawA > peakR) peakR = rawA;
+
+                int32_t s = (rawS * gainQ12) >> 12;
                 if (s > 32767) s = 32767;
                 else if (s < -32768) s = -32768;
                 dacBuf[outSamples++] = static_cast<uint8_t>((s + 32768) >> 8);
-                const int32_t a = (s < 0) ? -s : s;
-                if (a > peakL) peakL = a;
-                if (a > peakR) peakR = a;
             }
             pos += n;
         } else {
             const size_t n = min<size_t>(512, len - pos) & ~static_cast<size_t>(1);
             if (n == 0) break;
             for (size_t i = 0; i < n; i += 2) {
-                int32_t l = (static_cast<int32_t>(pcm[pos + i]) * gainQ12) >> 12;
-                int32_t r = (static_cast<int32_t>(pcm[pos + i + 1]) * gainQ12) >> 12;
+                const int32_t rawL = static_cast<int32_t>(pcm[pos + i]);
+                const int32_t rawR = static_cast<int32_t>(pcm[pos + i + 1]);
+                const int32_t rawAL = (rawL < 0) ? -rawL : rawL;
+                const int32_t rawAR = (rawR < 0) ? -rawR : rawR;
+                if (rawAL > peakL) peakL = rawAL;
+                if (rawAR > peakR) peakR = rawAR;
+
+                int32_t l = (rawL * gainQ12) >> 12;
+                int32_t r = (rawR * gainQ12) >> 12;
                 if (l > 32767) l = 32767;
                 else if (l < -32768) l = -32768;
                 if (r > 32767) r = 32767;
                 else if (r < -32768) r = -32768;
                 const int32_t m = (l + r) / 2;
                 dacBuf[outSamples++] = static_cast<uint8_t>((m + 32768) >> 8);
-                const int32_t al = (l < 0) ? -l : l;
-                const int32_t ar = (r < 0) ? -r : r;
-                if (al > peakL) peakL = al;
-                if (ar > peakR) peakR = ar;
             }
             pos += n;
         }
@@ -206,15 +219,17 @@ void onMp3Pcm(MP3FrameInfo& info, short* pcm, size_t len, void* ref) {
         if (mono) {
             const size_t n = min<size_t>(128, len - pos);
             for (size_t i = 0; i < n; ++i) {
-                int32_t s = (static_cast<int32_t>(pcm[pos + i]) * gainQ12) >> 12;
+                const int32_t rawS = static_cast<int32_t>(pcm[pos + i]);
+                const int32_t rawA = (rawS < 0) ? -rawS : rawS;
+                if (rawA > peakL) peakL = rawA;
+                if (rawA > peakR) peakR = rawA;
+
+                int32_t s = (rawS * gainQ12) >> 12;
                 if (s > 32767) s = 32767;
                 else if (s < -32768) s = -32768;
                 const int16_t s16 = static_cast<int16_t>(s);
                 outBuf[outSamples++] = s16;
                 outBuf[outSamples++] = s16;
-                const int32_t a = (s < 0) ? -s : s;
-                if (a > peakL) peakL = a;
-                if (a > peakR) peakR = a;
             }
             pos += n;
         } else {
@@ -222,8 +237,15 @@ void onMp3Pcm(MP3FrameInfo& info, short* pcm, size_t len, void* ref) {
             if (n == 0) break;
 #ifdef ESP_MUSE_PROTO
             for (size_t i = 0; i < n; i += 2) {
-                int32_t l = (static_cast<int32_t>(pcm[pos + i]) * gainQ12) >> 12;
-                int32_t r = (static_cast<int32_t>(pcm[pos + i + 1]) * gainQ12) >> 12;
+                const int32_t rawL = static_cast<int32_t>(pcm[pos + i]);
+                const int32_t rawR = static_cast<int32_t>(pcm[pos + i + 1]);
+                const int32_t rawAL = (rawL < 0) ? -rawL : rawL;
+                const int32_t rawAR = (rawR < 0) ? -rawR : rawR;
+                if (rawAL > peakL) peakL = rawAL;
+                if (rawAR > peakR) peakR = rawAR;
+
+                int32_t l = (rawL * gainQ12) >> 12;
+                int32_t r = (rawR * gainQ12) >> 12;
                 if (l > 32767) l = 32767;
                 else if (l < -32768) l = -32768;
                 if (r > 32767) r = 32767;
@@ -231,23 +253,21 @@ void onMp3Pcm(MP3FrameInfo& info, short* pcm, size_t len, void* ref) {
                 const int16_t m = static_cast<int16_t>((l + r) / 2);
                 outBuf[outSamples++] = m;
                 outBuf[outSamples++] = m;
-                const int32_t al = (l < 0) ? -l : l;
-                const int32_t ar = (r < 0) ? -r : r;
-                if (al > peakL) peakL = al;
-                if (ar > peakR) peakR = ar;
             }
 #else
             for (size_t i = 0; i < n; ++i) {
-                int32_t s = (static_cast<int32_t>(pcm[pos + i]) * gainQ12) >> 12;
+                const int32_t rawS = static_cast<int32_t>(pcm[pos + i]);
+                const int32_t rawA = (rawS < 0) ? -rawS : rawS;
+                if ((i & 1) == 0) {
+                    if (rawA > peakL) peakL = rawA;
+                } else {
+                    if (rawA > peakR) peakR = rawA;
+                }
+
+                int32_t s = (rawS * gainQ12) >> 12;
                 if (s > 32767) s = 32767;
                 else if (s < -32768) s = -32768;
                 outBuf[outSamples++] = static_cast<int16_t>(s);
-                const int32_t a = (s < 0) ? -s : s;
-                if ((i & 1) == 0) {
-                    if (a > peakL) peakL = a;
-                } else {
-                    if (a > peakR) peakR = a;
-                }
             }
 #endif
             pos += n;
@@ -256,11 +276,32 @@ void onMp3Pcm(MP3FrameInfo& info, short* pcm, size_t len, void* ref) {
     }
 #endif
 
+    if (peakL > g_accPeakL) g_accPeakL = peakL;
+    if (peakR > g_accPeakR) g_accPeakR = peakR;
+
     const uint32_t now = millis();
-    if ((now - g_lastVuMs) >= 38) {
+    if ((now - g_lastVuMs) >= 30) {
         g_lastVuMs = now;
-        const uint8_t vuL = static_cast<uint8_t>(min<int32_t>(100, (peakL * 100) / 22000));
-        const uint8_t vuR = static_cast<uint8_t>(min<int32_t>(100, (peakR * 100) / 22000));
+        auto toVu = [](int32_t pk) -> float {
+            if (pk < 250) return 0.0f;
+            float norm = static_cast<float>(pk) / 25000.0f;
+            if (norm > 1.0f) norm = 1.0f;
+            return powf(norm, 0.55f) * 100.0f;
+        };
+        const float targetL = toVu(g_accPeakL);
+        const float targetR = toVu(g_accPeakR);
+        g_accPeakL = 0;
+        g_accPeakR = 0;
+
+        g_smoothVuL = (targetL > g_smoothVuL)
+            ? (g_smoothVuL + (targetL - g_smoothVuL) * 0.65f)
+            : max(targetL, g_smoothVuL * 0.80f - 1.5f);
+        g_smoothVuR = (targetR > g_smoothVuR)
+            ? (g_smoothVuR + (targetR - g_smoothVuR) * 0.65f)
+            : max(targetR, g_smoothVuR * 0.80f - 1.5f);
+
+        const uint8_t vuL = static_cast<uint8_t>(constrain(static_cast<int>(g_smoothVuL + 0.5f), 0, 100));
+        const uint8_t vuR = static_cast<uint8_t>(constrain(static_cast<int>(g_smoothVuR + 0.5f), 0, 100));
         if (xSemaphoreTake(g_stateMux, 0)) {
             g_radio.vuLeft = vuL;
             g_radio.vuRight = vuR;
@@ -784,3 +825,125 @@ void audioPlayChime() {
     xSemaphoreGive(g_i2sMux);
 #endif
 }
+
+#ifdef ESP_MUSE_PROTO
+bool audioRunMicEchoTest(MicTestResult& out) {
+    memset(&out, 0, sizeof(out));
+    strlcpy(out.chan, "NONE", sizeof(out.chan));
+    ensureMuxes();
+
+    if (radioIsPlaying()) {
+        radioStop();
+        delay(150);
+    }
+
+    if (!xSemaphoreTake(g_i2sMux, pdMS_TO_TICKS(2500))) {
+        return false;
+    }
+
+    stopI2S();
+    constexpr size_t SAMPLE_RATE = 16000;
+    constexpr size_t TOTAL_FRAMES = 40000; // 2.5 seconds
+    constexpr size_t BUF_BYTES = TOTAL_FRAMES * 2U * sizeof(int32_t);
+    int32_t* rawBuf = static_cast<int32_t*>(ps_malloc(BUF_BYTES));
+    if (!rawBuf) {
+        xSemaphoreGive(g_i2sMux);
+        return false;
+    }
+
+    g_i2s.setPins(PIN_I2S_BCK, PIN_I2S_WS, -1, PIN_MIC_DIN);
+    if (!g_i2s.begin(I2S_MODE_STD, SAMPLE_RATE, I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_STEREO)) {
+        free(rawBuf);
+        xSemaphoreGive(g_i2sMux);
+        return false;
+    }
+
+    // Discard 120 ms warm-up frames
+    int32_t warm[256]{};
+    for (int w = 0; w < 15; ++w) {
+        g_i2s.readBytes(reinterpret_cast<char*>(warm), sizeof(warm));
+    }
+
+    size_t readBytes = 0;
+    uint8_t* dst = reinterpret_cast<uint8_t*>(rawBuf);
+    while (readBytes < BUF_BYTES) {
+        const size_t chunk = min<size_t>(4096U, BUF_BYTES - readBytes);
+        const size_t got = g_i2s.readBytes(reinterpret_cast<char*>(dst + readBytes), chunk);
+        if (got == 0) break;
+        readBytes += got;
+    }
+    g_i2s.end();
+
+    const uint32_t frames = static_cast<uint32_t>(readBytes / (2U * sizeof(int32_t)));
+    out.frames = frames;
+    if (frames < 1600) {
+        free(rawBuf);
+        xSemaphoreGive(g_i2sMux);
+        return false;
+    }
+
+    int64_t sumL = 0;
+    int64_t sumR = 0;
+    for (uint32_t i = 0; i < frames; ++i) {
+        sumL += (rawBuf[i * 2U] >> 14);
+        sumR += (rawBuf[i * 2U + 1U] >> 14);
+    }
+    const int32_t meanL = static_cast<int32_t>(sumL / static_cast<int64_t>(frames));
+    const int32_t meanR = static_cast<int32_t>(sumR / static_cast<int64_t>(frames));
+
+    int32_t peakL = 0;
+    int32_t peakR = 0;
+    double sqL = 0.0;
+    double sqR = 0.0;
+    for (uint32_t i = 0; i < frames; ++i) {
+        const int32_t l = (rawBuf[i * 2U] >> 14) - meanL;
+        const int32_t r = (rawBuf[i * 2U + 1U] >> 14) - meanR;
+        const int32_t al = (l < 0) ? -l : l;
+        const int32_t ar = (r < 0) ? -r : r;
+        if (al > peakL) peakL = al;
+        if (ar > peakR) peakR = ar;
+        sqL += static_cast<double>(l) * static_cast<double>(l);
+        sqR += static_cast<double>(r) * static_cast<double>(r);
+    }
+
+    out.peakL = peakL;
+    out.peakR = peakR;
+    out.rmsL = static_cast<float>(sqrt(sqL / static_cast<double>(frames)));
+    out.rmsR = static_cast<float>(sqrt(sqR / static_cast<double>(frames)));
+
+    const bool useLeft = (peakL >= peakR);
+    strlcpy(out.chan, useLeft ? "L" : "R", sizeof(out.chan));
+    const int32_t useMean = useLeft ? meanL : meanR;
+    const int32_t usePeak = useLeft ? peakL : peakR;
+    const size_t chOff = useLeft ? 0U : 1U;
+
+    float gain = (usePeak > 100) ? (14000.0f / static_cast<float>(usePeak)) : 1.0f;
+    if (gain > 16.0f) gain = 16.0f;
+    if (gain < 0.25f) gain = 0.25f;
+
+    if (startI2S(SAMPLE_RATE)) {
+        int16_t txBuf[256];
+        uint32_t idx = 0;
+        while (idx < frames) {
+            const uint32_t chunk = min<uint32_t>(128U, frames - idx);
+            for (uint32_t i = 0; i < chunk; ++i) {
+                const int32_t v = (rawBuf[(idx + i) * 2U + chOff] >> 14) - useMean;
+                int32_t scaled = static_cast<int32_t>(static_cast<float>(v) * gain);
+                if (scaled > 32767) scaled = 32767;
+                else if (scaled < -32768) scaled = -32768;
+                const int16_t s16 = static_cast<int16_t>(scaled);
+                txBuf[i * 2U] = s16;
+                txBuf[i * 2U + 1U] = s16;
+            }
+            g_i2s.write(reinterpret_cast<const uint8_t*>(txBuf), chunk * 4U);
+            idx += chunk;
+        }
+        stopI2S();
+        out.ok = true;
+    }
+
+    free(rawBuf);
+    xSemaphoreGive(g_i2sMux);
+    return out.ok;
+}
+#endif
