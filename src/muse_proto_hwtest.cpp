@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <ESP_I2S.h>
 #include <esp32-hal-rmt.h>
+#include <esp_system.h>
 #include <math.h>
 #include <soc/gpio_struct.h>
 #include <stdarg.h>
@@ -213,6 +214,22 @@ const char* gainLabel() {
     }
 }
 
+const char* resetReasonStr(esp_reset_reason_t r) {
+    switch (r) {
+        case ESP_RST_POWERON:  return "POWERON";
+        case ESP_RST_EXT:      return "EXT_RST";
+        case ESP_RST_SW:       return "SW";
+        case ESP_RST_PANIC:    return "PANIC";
+        case ESP_RST_INT_WDT:  return "INT_WDT";
+        case ESP_RST_TASK_WDT: return "TASK_WDT";
+        case ESP_RST_WDT:      return "WDT";
+        case ESP_RST_DEEPSLEEP:return "DEEPSLEEP";
+        case ESP_RST_BROWNOUT: return "BROWNOUT";
+        case ESP_RST_SDIO:     return "SDIO";
+        default:               return "OTHER";
+    }
+}
+
 float readBatteryVoltage() {
     uint32_t sumMv = 0;
     for (int i = 0; i < 16; ++i) {
@@ -250,7 +267,7 @@ void playSpeakerChime(bool shortConfirm = false) {
             for (int i = 0; i < chunk; ++i) {
                 const float t = static_cast<float>(idx + i) / 44100.0f;
                 const float env = 1.0f - (static_cast<float>(idx + i) / static_cast<float>(totalFrames));
-                const int16_t s = static_cast<int16_t>(sinf(2.0f * 3.1415926f * f * t) * env * 6000.0f);
+                const int16_t s = static_cast<int16_t>(sinf(2.0f * 3.1415926f * f * t) * env * 3800.0f);
                 buf[i * 2] = s;
                 buf[i * 2 + 1] = s;
             }
@@ -364,8 +381,13 @@ void drawTjcStaticFrame() {
     if (!g_tjcOk) return;
     sendTjcCmd("bkcmd=0");
     sendTjcCmd("page 0");
+    Serial2.flush();
+    delay(180);
+
     sendTjcCmd("dim=100");
     sendTjcCmdf("cls %u", COL_BG);
+    Serial2.flush();
+    delay(40);
 
     // Header bar
     sendTjcCmdf("fill 0,0,480,44,%u", COL_PANEL);
@@ -469,6 +491,10 @@ bool probeTjcDisplay() {
 }
 
 void dumpTjcIncomingBytes() {
+    if (!g_tjcOk) {
+        while (Serial2.available() > 0) Serial2.read();
+        return;
+    }
     while (Serial2.available() > 0) {
         Serial.print("[TJC RX]");
         uint8_t count = 0;
@@ -481,12 +507,22 @@ void dumpTjcIncomingBytes() {
     }
 }
 
+void printPinSnapshot() {
+    Serial.printf("[PINS] A(%d)=%u B(%d)=%u ENT(%d)=%u RX(%d)=%u BOOT(0)=%u\n",
+                  TJC_ENC_A_PIN, fastReadPin(TJC_ENC_A_PIN),
+                  TJC_ENC_B_PIN, fastReadPin(TJC_ENC_B_PIN),
+                  TJC_ENC_BTN_PIN, fastReadPin(TJC_ENC_BTN_PIN),
+                  TJC_UART_RX_PIN, fastReadPin(TJC_UART_RX_PIN),
+                  fastReadPin(0));
+}
+
 void printHelp() {
     Serial.println();
     Serial.println("=== ESP MUSE PROTO + TJC4827X243_011N HW TEST ===");
-    Serial.printf("Chip=%s Rev=%d Flash=%luMB PSRAM=%s (%lu bytes)\n",
+    Serial.printf("Chip=%s Rev=%d Reset=%s Flash=%luMB PSRAM=%s (%lu bytes)\n",
                   ESP.getChipModel(),
                   ESP.getChipRevision(),
+                  resetReasonStr(esp_reset_reason()),
                   static_cast<unsigned long>(ESP.getFlashChipSize() / (1024UL * 1024UL)),
                   psramFound() ? "OK" : "NONE",
                   static_cast<unsigned long>(ESP.getPsramSize()));
@@ -497,7 +533,7 @@ void printHelp() {
                   MUSE_I2S_BCK_PIN, MUSE_I2S_LRCK_PIN, MUSE_I2S_DOUT_PIN,
                   MUSE_AMP_EN_PIN, MUSE_AMP_GAIN_PIN,
                   MUSE_MIC_DIN_PIN, MUSE_NEOPIXEL_PIN, MUSE_BAT_ADC_PIN);
-    Serial.println("Commands (115200): [a] speaker chime | [g] cycle gain | [m] MEMS mic | [t] re-probe TJC | [l] NeoPixel | [b] BAT ADC | [h] help");
+    Serial.println("Commands (115200): [a] speaker chime | [g] cycle gain | [m] MEMS mic | [t] re-probe TJC | [l] NeoPixel | [b] BAT ADC | [p] pins | [h] help");
     Serial.println();
 }
 
@@ -534,6 +570,10 @@ void handleSerialCmds() {
                 g_batVoltage = readBatteryVoltage();
                 Serial.printf("[BAT] GPIO%d = %.3f V\n", MUSE_BAT_ADC_PIN, g_batVoltage);
                 updateTjcLiveFields();
+                break;
+            case 'p':
+            case 'P':
+                printPinSnapshot();
                 break;
             case 'h':
             case 'H':
@@ -577,7 +617,8 @@ void pollInputs() {
             g_btnDownAtMs = now;
             g_longFired = false;
             g_lastEncEvent = "ENT_DOWN";
-            Serial.println("[ENC] ENT button DOWN -> playing confirm chime");
+            Serial.println("[ENC] ENT_DOWN (GPIO32=0) -> 2-note confirm");
+            Serial.flush();
             playSpeakerChime(true);
         } else {
             g_lastEncEvent = g_longFired ? "ENT_LONG_UP" : "ENT_UP";
@@ -681,11 +722,15 @@ void loop() {
     }
     if ((now - g_lastHeartbeatMs) >= 5000UL) {
         g_lastHeartbeatMs = now;
-        Serial.printf("[ALIVE] tjc=%s(%lu) enc=%ld bat=%.2fV heap=%lu psramFree=%lu\n",
+        Serial.printf("[ALIVE] tjc=%s(%lu) enc=%ld bat=%.2fV A=%u B=%u ENT=%u RX36=%u heap=%lu psramFree=%lu\n",
                       g_tjcOk ? "OK" : "FAIL",
                       static_cast<unsigned long>(g_tjcBaud),
                       static_cast<long>(g_encCount),
                       g_batVoltage,
+                      fastReadPin(TJC_ENC_A_PIN),
+                      fastReadPin(TJC_ENC_B_PIN),
+                      fastReadPin(TJC_ENC_BTN_PIN),
+                      fastReadPin(TJC_UART_RX_PIN),
                       static_cast<unsigned long>(ESP.getFreeHeap()),
                       static_cast<unsigned long>(ESP.getFreePsram()));
     }
