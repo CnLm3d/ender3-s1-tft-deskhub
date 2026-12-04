@@ -14,6 +14,7 @@ enum class PageId : uint8_t {
     MENU,
     SETTINGS,
     NIGHT,
+    AI_CHAT,
     COUNT
 };
 
@@ -113,6 +114,32 @@ struct DeviceConfig {
     RadioStation radioStations[MAX_RADIO_STATIONS];
     AlarmItem alarms[3];
     WorldCity worldCities[4];
+    uint8_t aiProvider; // 0=OpenAI, 1=Google Gemini
+    char aiApiKey[200];
+    char aiModel[48];
+    char aiVoice[24];
+    char aiSystem[160];
+    bool aiTtsEnabled;
+};
+
+enum class AiStatus : uint8_t {
+    IDLE = 0,
+    RECORDING,
+    THINKING,
+    SPEAKING,
+    ERROR
+};
+
+struct AiState {
+    AiStatus status;
+    bool hasApiKey;
+    uint8_t provider;
+    uint8_t level;
+    uint32_t recMs;
+    char statusMsg[64];
+    char question[192];
+    char answer[768];
+    uint32_t updatedAtMs;
 };
 
 struct RadioState {

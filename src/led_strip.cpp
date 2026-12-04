@@ -1,4 +1,5 @@
 #include "led_strip.h"
+#include "ai_assistant.h"
 #include "config.h"
 #include <Arduino.h>
 #include <esp32-hal-rmt.h>
@@ -647,6 +648,59 @@ void ledTick(uint32_t nowMs, const DeviceConfig& cfg, PageId page, bool alarmRin
         flushPixels();
         return;
     }
+
+#ifdef ESP_MUSE_PROTO
+    // 3b) AI Assistant active states override ambient WLED and auto-restore when idle
+    const AiStatus aiSt = aiGetStatus();
+    if (aiSt == AiStatus::RECORDING) {
+        const uint8_t lv = aiGetAudioLevel();
+        clearPixels();
+        if (g_ledCount <= 1) {
+            setPixel(0, 255, 25, 25, max<uint8_t>(12, static_cast<uint8_t>(18 + (lv * bri) / 100)));
+        } else {
+            const uint8_t halfL = g_ledCount / 2;
+            const uint8_t halfR = g_ledCount - halfL;
+            const uint8_t litL = max<uint8_t>(1, static_cast<uint8_t>((lv * halfL + 50) / 100));
+            const uint8_t litR = max<uint8_t>(1, static_cast<uint8_t>((lv * halfR + 50) / 100));
+            for (uint8_t k = 0; k < litL && k < halfL; ++k) setPixel(halfL - 1 - k, 255, 24, 24, bri);
+            for (uint8_t k = 0; k < litR && k < halfR; ++k) setPixel(halfL + k, 255, 24, 24, bri);
+        }
+        flushPixels();
+        return;
+    }
+    if (aiSt == AiStatus::THINKING) {
+        clearPixels();
+        if (g_ledCount <= 1) {
+            const float w = 0.3f + 0.7f * (0.5f + 0.5f * sinf(nowMs * 0.008f));
+            setPixel(0, 30, 180, 255, static_cast<uint8_t>(bri * w));
+        } else {
+            const uint16_t period = (g_ledCount - 1) * 2U;
+            const uint16_t pos = static_cast<uint16_t>((nowMs / 65UL) % period);
+            const uint8_t idx = (pos < g_ledCount) ? static_cast<uint8_t>(pos) : static_cast<uint8_t>(period - pos);
+            setPixel(idx, 30, 190, 255, bri);
+            if (idx > 0) setPixel(idx - 1, 15, 70, 160, max<uint8_t>(5, bri / 3));
+            if (idx + 1 < g_ledCount) setPixel(idx + 1, 15, 70, 160, max<uint8_t>(5, bri / 3));
+        }
+        flushPixels();
+        return;
+    }
+    if (aiSt == AiStatus::SPEAKING) {
+        const uint8_t lv = aiGetAudioLevel();
+        clearPixels();
+        if (g_ledCount <= 1) {
+            setPixel(0, 150, 80, 255, max<uint8_t>(14, static_cast<uint8_t>(20 + (lv * bri) / 100)));
+        } else {
+            const uint8_t halfL = g_ledCount / 2;
+            const uint8_t halfR = g_ledCount - halfL;
+            const uint8_t litL = max<uint8_t>(1, static_cast<uint8_t>((lv * halfL + 50) / 100));
+            const uint8_t litR = max<uint8_t>(1, static_cast<uint8_t>((lv * halfR + 50) / 100));
+            for (uint8_t k = 0; k < litL && k < halfL; ++k) setPixel(halfL - 1 - k, 120, 90, 255, bri);
+            for (uint8_t k = 0; k < litR && k < halfR; ++k) setPixel(halfL + k, 120, 90, 255, bri);
+        }
+        flushPixels();
+        return;
+    }
+#endif
 
     // 4) Radio playing -> always override with center-out stereo VU meter; auto-restore when stopped
     if (radio.isPlaying) {

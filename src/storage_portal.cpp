@@ -391,6 +391,16 @@ void loadConfig(DeviceConfig& cfg) {
         strlcpy(cfg.worldCities[i].name, wn.c_str(), sizeof(cfg.worldCities[i].name));
         cfg.worldCities[i].utcOffsetMin = prefs.getShort(ko, defOff[i]);
     }
+    cfg.aiProvider = prefs.getUChar("aiProv", 0) % 2;
+    String aiKey = prefs.getString("aiKey", "");
+    String aiMod = prefs.getString("aiMod", "");
+    String aiVoi = prefs.getString("aiVoi", "");
+    String aiSys = prefs.getString("aiSys", "Kısa, net ve samimi Türkçe cevap ver. Cevap en fazla 3-4 cümle olsun.");
+    cfg.aiTtsEnabled = prefs.getBool("aiTts", true);
+    strlcpy(cfg.aiApiKey, aiKey.c_str(), sizeof(cfg.aiApiKey));
+    strlcpy(cfg.aiModel, aiMod.c_str(), sizeof(cfg.aiModel));
+    strlcpy(cfg.aiVoice, aiVoi.c_str(), sizeof(cfg.aiVoice));
+    strlcpy(cfg.aiSystem, aiSys.c_str(), sizeof(cfg.aiSystem));
     prefs.end();
 
     strlcpy(cfg.ssid, ssid.c_str(), sizeof(cfg.ssid));
@@ -461,6 +471,12 @@ void saveConfig(const DeviceConfig& cfg) {
         prefs.putString(kn, cfg.worldCities[i].name);
         prefs.putShort(ko, cfg.worldCities[i].utcOffsetMin);
     }
+    prefs.putUChar("aiProv", cfg.aiProvider % 2);
+    prefs.putString("aiKey", cfg.aiApiKey);
+    prefs.putString("aiMod", cfg.aiModel);
+    prefs.putString("aiVoi", cfg.aiVoice);
+    prefs.putString("aiSys", cfg.aiSystem);
+    prefs.putBool("aiTts", cfg.aiTtsEnabled);
     prefs.end();
 }
 

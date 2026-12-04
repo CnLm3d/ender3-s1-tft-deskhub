@@ -33,3 +33,6 @@ void uiTjcMenuUpdateFocus(const DeviceConfig& cfg, uint8_t prevIdx, uint8_t newI
 
 void uiTjcSettingsDraw(const DeviceConfig& cfg, const FirmwareUpdateInfo& upd, uint8_t selectedIdx);
 void uiTjcNightDraw(const DeviceConfig& cfg, const WeatherData& wx);
+
+void uiTjcAiDraw(const DeviceConfig& cfg, const AiState& ai, int16_t scrollLine);
+void uiTjcAiDrawMeter(const AiState& ai);

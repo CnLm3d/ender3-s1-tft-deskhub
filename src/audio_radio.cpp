@@ -946,4 +946,94 @@ bool audioRunMicEchoTest(MicTestResult& out) {
     xSemaphoreGive(g_i2sMux);
     return out.ok;
 }
+
+bool audioAcquireI2S(uint32_t timeoutMs) {
+    ensureMuxes();
+    if (radioIsPlaying()) {
+        radioStop();
+        delay(140);
+    }
+    if (!xSemaphoreTake(g_i2sMux, pdMS_TO_TICKS(timeoutMs))) {
+        return false;
+    }
+    stopI2S();
+    return true;
+}
+
+void audioReleaseI2S() {
+    stopI2S();
+    xSemaphoreGive(g_i2sMux);
+}
+
+bool audioStartMicRx(uint32_t sampleRate) {
+    stopI2S();
+    g_i2s.setPins(PIN_I2S_BCK, PIN_I2S_WS, -1, PIN_MIC_DIN);
+    return g_i2s.begin(I2S_MODE_STD, sampleRate, I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_STEREO);
+}
+
+size_t audioReadMicBytes(uint8_t* dst, size_t maxBytes) {
+    return g_i2s.readBytes(reinterpret_cast<char*>(dst), maxBytes);
+}
+
+void audioStopMicRx() {
+    g_i2s.end();
+}
+
+bool audioStartTxStream(uint32_t sampleRate) {
+    return startI2S(sampleRate);
+}
+
+void audioWriteTxMono16(const int16_t* monoPcm, size_t samples) {
+    if (!monoPcm || samples == 0 || !g_i2sRunning) return;
+    const uint32_t v = g_volPct;
+    const int32_t gainQ12 = static_cast<int32_t>((v * v * 4096UL) / 10000UL);
+    int16_t outBuf[256];
+    size_t pos = 0;
+    while (pos < samples) {
+        const size_t n = min<size_t>(128U, samples - pos);
+        for (size_t i = 0; i < n; ++i) {
+            int32_t s = (static_cast<int32_t>(monoPcm[pos + i]) * gainQ12) >> 12;
+            if (s > 32767) s = 32767;
+            else if (s < -32768) s = -32768;
+            const int16_t s16 = static_cast<int16_t>(s);
+            outBuf[i * 2U] = s16;
+            outBuf[i * 2U + 1U] = s16;
+        }
+        g_i2s.write(reinterpret_cast<const uint8_t*>(outBuf), n * 4U);
+        pos += n;
+    }
+}
+
+void audioWriteTxStereo16(const int16_t* stereoPcm, size_t stereoSamples) {
+    if (!stereoPcm || stereoSamples == 0 || !g_i2sRunning) return;
+    const uint32_t v = g_volPct;
+    const int32_t gainQ12 = static_cast<int32_t>((v * v * 4096UL) / 10000UL);
+    int16_t outBuf[256];
+    size_t pos = 0;
+    while (pos < stereoSamples) {
+        const size_t n = min<size_t>(256U, stereoSamples - pos) & ~static_cast<size_t>(1U);
+        if (n == 0) break;
+        for (size_t i = 0; i < n; i += 2U) {
+            int32_t l = (static_cast<int32_t>(stereoPcm[pos + i]) * gainQ12) >> 12;
+            int32_t r = (static_cast<int32_t>(stereoPcm[pos + i + 1U]) * gainQ12) >> 12;
+            if (l > 32767) l = 32767;
+            else if (l < -32768) l = -32768;
+            if (r > 32767) r = 32767;
+            else if (r < -32768) r = -32768;
+            const int16_t m = static_cast<int16_t>((l + r) / 2);
+            outBuf[i] = m;
+            outBuf[i + 1U] = m;
+        }
+        g_i2s.write(reinterpret_cast<const uint8_t*>(outBuf), n * sizeof(int16_t));
+        pos += n;
+    }
+}
+
+void audioStopTxStream() {
+    stopI2S();
+}
+
+uint8_t audioGetVolumePct() {
+    return g_volPct;
+}
 #endif

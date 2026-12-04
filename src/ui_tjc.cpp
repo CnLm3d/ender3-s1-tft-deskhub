@@ -507,6 +507,52 @@ struct MenuTileMeta {
     const char* sub;
 };
 
+#ifdef ESP_MUSE_PROTO
+constexpr uint8_t TJC_MENU_TILE_COUNT = 9;
+constexpr MenuTileMeta MENU_TILES[9] = {
+    {"Saat",      "5 Tema"},
+    {"Hava",      "Tahmin"},
+    {"Piyasa",    "TCMB"},
+    {"Dünya",     "4 Şehir"},
+    {"Alarm",     "3 Alarm"},
+    {"Haber",     "Gündem"},
+    {"Radyo",     "MP3 DAC"},
+    {"AI Sohbet", "Bas-Konuş"},
+    {"Ayarlar",   "Sistem"}
+};
+
+void drawMenuTile(uint8_t idx, bool focused, bool hasUpdate) {
+    const auto& p = uiPalette();
+    const uint16_t tileColors[9] = {
+        p.accent, p.cyan, p.gold, p.accent2, p.err, p.purple, p.radio, p.cyan, p.muted
+    };
+
+    const int16_t col = idx % 3;
+    const int16_t row = idx / 3;
+    const int16_t w = 148;
+    const int16_t h = 62;
+    const int16_t x = 10 + col * (w + 8);
+    const int16_t y = 36 + row * (h + 6);
+
+    const uint16_t bg = focused ? p.cardTop : p.surface;
+    const uint16_t border = focused ? tileColors[idx] : p.border;
+
+    tjcFillRoundRect(x, y, w, h, 8, bg);
+    tjcDrawRoundRect(x, y, w, h, 8, border);
+    if (focused) {
+        tjcFillRect(x + 4, y + 8, 4, h - 16, tileColors[idx]);
+    }
+
+    tjcFillRect(x + 12, y + 14, 10, 14, tileColors[idx]);
+    tjcDrawText(x + 28, y + 11, MENU_TILES[idx].title, TjcFont::F10X20, p.text, bg, false, TjcAlign::LEFT);
+    tjcDrawText(x + 12, y + 38, MENU_TILES[idx].sub, TjcFont::F8X16, p.muted, bg, false, TjcAlign::LEFT);
+
+    if (idx == 8 && hasUpdate) {
+        tjcFillRect(x + w - 14, y + 8, 6, 6, p.ok);
+    }
+}
+#else
+constexpr uint8_t TJC_MENU_TILE_COUNT = 8;
 constexpr MenuTileMeta MENU_TILES[8] = {
     {"Saat",    "5 Tema"},
     {"Hava",    "Tahmin"},
@@ -548,6 +594,7 @@ void drawMenuTile(uint8_t idx, bool focused, bool hasUpdate) {
         tjcFillRect(x + w - 14, y + 8, 6, 6, p.ok);
     }
 }
+#endif
 
 } // namespace
 
@@ -1444,8 +1491,8 @@ void uiTjcMenuDraw(const DeviceConfig& cfg, uint8_t selectedIdx, bool hasUpdate)
     tjcClear(p.bg);
     drawTopBar("Ana Menü", "Bas: Aç", netIsFetching(), true);
 
-    selectedIdx %= 8;
-    for (uint8_t i = 0; i < 8; ++i) {
+    selectedIdx %= TJC_MENU_TILE_COUNT;
+    for (uint8_t i = 0; i < TJC_MENU_TILE_COUNT; ++i) {
         drawMenuTile(i, i == selectedIdx, hasUpdate);
     }
 
@@ -1455,8 +1502,8 @@ void uiTjcMenuDraw(const DeviceConfig& cfg, uint8_t selectedIdx, bool hasUpdate)
 
 void uiTjcMenuUpdateFocus(const DeviceConfig& cfg, uint8_t prevIdx, uint8_t newIdx, bool hasUpdate) {
     (void)cfg;
-    prevIdx %= 8;
-    newIdx %= 8;
+    prevIdx %= TJC_MENU_TILE_COUNT;
+    newIdx %= TJC_MENU_TILE_COUNT;
     if (prevIdx != newIdx) {
         drawMenuTile(prevIdx, false, hasUpdate);
     }
@@ -1548,6 +1595,159 @@ void uiTjcNightDraw(const DeviceConfig& cfg, const WeatherData& wx) {
         snprintf(sub, sizeof(sub), "%s • Uyandırmak için çevir veya bas", cfg.city);
     }
     tjcDrawText(240, 212, sub, TjcFont::F8X16, 0x7800, 0x0000, true, TjcAlign::CENTER);
+    tjcUpdate();
+}
+
+namespace {
+void drawAiMeterOnly(const AiState& ai) {
+    const auto& p = uiPalette();
+    const int16_t bx = 294;
+    const int16_t by = 43;
+    const int16_t bw = 160;
+    const int16_t bh = 14;
+    tjcFillRect(bx, by, bw, bh, p.bg);
+    tjcDrawRect(bx, by, bw, bh, p.border);
+
+    uint16_t fillCol = p.accent;
+    if (ai.status == AiStatus::RECORDING) fillCol = p.err;
+    else if (ai.status == AiStatus::SPEAKING) fillCol = p.cyan;
+    else if (ai.status == AiStatus::THINKING) fillCol = p.accent2;
+
+    const int16_t fw = static_cast<int16_t>((min<uint8_t>(100, ai.level) * (bw - 4)) / 100);
+    if (fw > 0) {
+        tjcFillRect(bx + 2, by + 2, fw, bh - 4, fillCol);
+    }
+}
+
+uint8_t wrapAiLines(const char* utf8, int16_t maxW, String outLines[], uint8_t maxOut) {
+    if (!utf8 || !*utf8 || maxOut == 0) return 0;
+    String src(utf8);
+    src.replace("\r", "");
+    src.trim();
+
+    uint8_t count = 0;
+    int pos = 0;
+    const int len = src.length();
+    String line;
+
+    while (pos < len && count < maxOut) {
+        if (src[pos] == '\n') {
+            outLines[count++] = line;
+            line = "";
+            ++pos;
+            continue;
+        }
+        while (pos < len && src[pos] == ' ') ++pos;
+        if (pos >= len) break;
+        if (src[pos] == '\n') continue;
+
+        int nextBreak = len;
+        for (int i = pos; i < len; ++i) {
+            if (src[i] == ' ' || src[i] == '\n') {
+                nextBreak = i;
+                break;
+            }
+        }
+        String word = src.substring(pos, nextBreak);
+        String candidate = line.length() ? (line + " " + word) : word;
+        if (tjcTextWidth(candidate.c_str(), TjcFont::F8X16) <= static_cast<uint16_t>(maxW)) {
+            line = candidate;
+            pos = (nextBreak < len && src[nextBreak] == ' ') ? (nextBreak + 1) : nextBreak;
+        } else {
+            if (line.length() > 0) {
+                outLines[count++] = line;
+                line = "";
+            } else {
+                outLines[count++] = word;
+                pos = (nextBreak < len && src[nextBreak] == ' ') ? (nextBreak + 1) : nextBreak;
+            }
+        }
+    }
+    if (line.length() > 0 && count < maxOut) {
+        outLines[count++] = line;
+    }
+    return count;
+}
+} // namespace
+
+void uiTjcAiDrawMeter(const AiState& ai) {
+    drawAiMeterOnly(ai);
+    tjcUpdate();
+}
+
+void uiTjcAiDraw(const DeviceConfig& cfg, const AiState& ai, int16_t scrollLine) {
+    const auto& p = uiPalette();
+    tjcClear(p.bg);
+
+    const char* provName = (cfg.aiProvider == 1) ? "AI Asistan • Gemini" : "AI Asistan • OpenAI";
+    const char* pill = "HAZIR";
+    bool pillHl = false;
+    if (ai.status == AiStatus::RECORDING) { pill = "KAYIT"; pillHl = true; }
+    else if (ai.status == AiStatus::THINKING) { pill = "DÜŞÜN"; pillHl = true; }
+    else if (ai.status == AiStatus::SPEAKING) { pill = "KONUŞ"; pillHl = true; }
+    else if (ai.status == AiStatus::ERROR) { pill = "HATA"; }
+
+    drawTopBar(provName, pill, ai.status == AiStatus::THINKING, false, pillHl);
+
+    // Status + live audio bar card
+    const uint16_t stBorder = (ai.status == AiStatus::RECORDING || ai.status == AiStatus::ERROR)
+                                ? p.err
+                                : ((ai.status == AiStatus::SPEAKING || ai.status == AiStatus::THINKING) ? p.cyan : p.border);
+    tjcFillRoundRect(12, 34, 456, 32, 6, p.surface);
+    tjcDrawRoundRect(12, 34, 456, 32, 6, stBorder);
+
+    char stBuf[48];
+    if (ai.status == AiStatus::RECORDING) {
+        snprintf(stBuf, sizeof(stBuf), "Kayıt: %.1fs (konuşun)", static_cast<float>(ai.recMs) / 1000.0f);
+    } else {
+        strlcpy(stBuf, ai.statusMsg[0] ? ai.statusMsg : "Basılı Tut & Konuş", sizeof(stBuf));
+    }
+    tjcDrawText(22, 42, stBuf, TjcFont::F8X16,
+                (ai.status == AiStatus::ERROR) ? p.err : ((ai.status == AiStatus::RECORDING) ? p.err : p.text),
+                p.surface, false, TjcAlign::LEFT);
+    drawAiMeterOnly(ai);
+
+    // Question strip
+    tjcFillRoundRect(12, 72, 456, 28, 6, p.surface);
+    tjcDrawRoundRect(12, 72, 456, 28, 6, p.border);
+    char qBuf[72];
+    if (ai.question[0]) {
+        snprintf(qBuf, sizeof(qBuf), "Soru: %s", ai.question);
+    } else {
+        strlcpy(qBuf, "Soru: --", sizeof(qBuf));
+    }
+    tjcDrawText(22, 78, qBuf, TjcFont::F8X16, ai.question[0] ? p.accent2 : p.muted, p.surface, false, TjcAlign::LEFT);
+
+    // Answer box
+    tjcFillRoundRect(12, 106, 456, 128, 8, p.surface);
+    tjcDrawRoundRect(12, 106, 456, 128, 8, p.border);
+
+    if (ai.answer[0]) {
+        String lines[28];
+        const uint8_t totalLines = wrapAiLines(ai.answer, 434, lines, 28);
+        constexpr uint8_t VISIBLE_LINES = 6;
+        int16_t maxScroll = (totalLines > VISIBLE_LINES) ? static_cast<int16_t>(totalLines - VISIBLE_LINES) : 0;
+        int16_t off = constrain(scrollLine, 0, maxScroll);
+        for (uint8_t k = 0; k < VISIBLE_LINES && (off + k) < totalLines; ++k) {
+            tjcDrawText(22, 113 + k * 19, lines[off + k].c_str(), TjcFont::F8X16, p.text, p.surface, false, TjcAlign::LEFT);
+        }
+        if (maxScroll > 0) {
+            char pg[16];
+            snprintf(pg, sizeof(pg), "%d/%d", static_cast<int>(off + 1), static_cast<int>(maxScroll + 1));
+            tjcDrawText(460, 214, pg, TjcFont::F8X16, p.muted, p.surface, false, TjcAlign::RIGHT);
+        }
+    } else {
+        const char* hint = ai.hasApiKey
+            ? "Konuşmak için orta tuşa (ENT) basılı tutun, göndermek için bırakın."
+            : "Önce http://deskhub.local üzerinden OpenAI veya Gemini API anahtarı kaydedin.";
+        tjcDrawWrappedText(22, 122, 434, 22, 4, hint, TjcFont::F8X16, p.muted, p.surface, false);
+    }
+
+    // Bottom hint bar
+    tjcFillRect(0, 242, SCREEN_W, 30, p.surface);
+    tjcDrawHLine(0, 241, SCREEN_W, p.border);
+    tjcDrawText(240, 248, "Basılı Tut: Konuş  •  Çevir: Kaydır  •  2x Tık: Menü",
+                TjcFont::F8X16, p.accent, p.surface, true, TjcAlign::CENTER);
     tjcUpdate();
 }
 

@@ -28,4 +28,15 @@ struct MicTestResult {
     uint32_t frames;
 };
 bool audioRunMicEchoTest(MicTestResult& out);
+
+bool audioAcquireI2S(uint32_t timeoutMs = 2500);
+void audioReleaseI2S();
+bool audioStartMicRx(uint32_t sampleRate = 16000);
+size_t audioReadMicBytes(uint8_t* dst, size_t maxBytes);
+void audioStopMicRx();
+bool audioStartTxStream(uint32_t sampleRate);
+void audioWriteTxMono16(const int16_t* monoPcm, size_t samples);
+void audioWriteTxStereo16(const int16_t* stereoPcm, size_t stereoSamples);
+void audioStopTxStream();
+uint8_t audioGetVolumePct();
 #endif

@@ -10,6 +10,7 @@
 #include <Update.h>
 #endif
 #include "web_ui.h"
+#include "ai_assistant.h"
 #include "audio_radio.h"
 #include "battery.h"
 #include "config.h"
@@ -260,6 +261,45 @@ const char WEB_UI_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
       <button class="btn ok" onclick="saveAll()">Tüm Ayarları Kaydet &amp; Uygula</button>
     </div>
 
+    <div class="card" id="aiCard" style="display:none;">
+      <h2>Yapay Zeka (Bas-Konuş AI) <span id="aiKeyBadge" style="color:var(--mu);font-size:12px;">Anahtar Yok</span></h2>
+      <div class="row">
+        <div>
+          <label>API Sağlayıcı</label>
+          <select id="aiProv">
+            <option value="0">OpenAI (Whisper + GPT + TTS)</option>
+            <option value="1">Google Gemini (Ses + Gemini TTS)</option>
+          </select>
+        </div>
+        <div>
+          <label>Cevap Biçimi</label>
+          <select id="aiTts">
+            <option value="1">Yazılı + Sesli Okuma</option>
+            <option value="0">Sadece Ekranda Yazılı</option>
+          </select>
+        </div>
+      </div>
+      <label>API Anahtarı (Key)</label>
+      <input id="aiKey" type="password" placeholder="sk-... veya AIza... (boş bırakılırsa mevcut anahtar korunur)">
+      <div class="row">
+        <div>
+          <label>Model (İsteğe bağlı)</label>
+          <input id="aiMod" placeholder="gpt-4o-mini / gemini-2.5-flash">
+        </div>
+        <div>
+          <label>Ses (Voice)</label>
+          <input id="aiVoi" placeholder="nova (OpenAI) / Kore (Gemini)">
+        </div>
+      </div>
+      <label>Sistem Talimatı (Asistan Kişiliği)</label>
+      <input id="aiSys" maxlength="158" placeholder="Kısa, net ve samimi Türkçe cevap ver.">
+      <div class="row" style="margin-top:8px;">
+        <button class="btn ok" onclick="saveAi()">AI Ayarlarını Kaydet</button>
+        <button class="btn amb" id="micBtn" onclick="runMicTest()">Mikrofon Echo Testi (2.5 sn)</button>
+      </div>
+      <div id="aiTestMsg" style="font-size:12px;color:var(--mu);margin-top:6px;">Menü → AI Sohbet sayfasında orta tuşa (ENT) basılı tutup konuşun.</div>
+    </div>
+
     <div class="card">
       <h2>Wi-Fi ile Güncelleme (OTA) &amp; Sistem</h2>
       <label>Derlenmiş Firmware (.bin) Dosyası</label>
@@ -279,7 +319,7 @@ const char WEB_UI_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
 <div class="toast" id="toast">Kaydedildi!</div>
 <script>
 const ALL_THEMES=[[0,'Yaprak'],[1,'Nixie Tüp'],[2,'Dijital LED'],[3,'Rolex'],[4,'Patek'],[5,'Mario'],[6,'Tetris']];
-const PAGES=[[0,'Saat'],[1,'Hava'],[2,'Piyasa'],[3,'Dünya'],[4,'Alarm'],[5,'Haber'],[6,'Odak'],[7,'Radyo'],[8,'Menü'],[9,'Ayar'],[10,'Gece']];
+const PAGES=[[0,'Saat'],[1,'Hava'],[2,'Piyasa'],[3,'Dünya'],[4,'Alarm'],[5,'Haber'],[6,'Odak'],[7,'Radyo'],[8,'Menü'],[9,'Ayar'],[10,'Gece'],[11,'AI']];
 let state=null;
 
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.style.display='block';setTimeout(()=>t.style.display='none',2200);}
@@ -365,7 +405,7 @@ async function loadState(fillForms){
   else{plEl.style.display='none';}
   document.getElementById('pHeap').textContent='Boş RAM: '+Math.round(state.heap/1024)+' KB';
   const themes=state.tjc?ALL_THEMES.filter(([id])=>id!==3&&id!==4):ALL_THEMES;
-  const pages=state.tjc?PAGES.filter(([id])=>id!==6):PAGES;
+  const pages=state.tjc?PAGES.filter(([id])=>id!==6&&(state.muse||id!==11)):PAGES.filter(([id])=>state.muse||id!==11);
   const curThemeEntry=ALL_THEMES.find(([id])=>id===state.theme);
   document.getElementById('curThemeLbl').textContent=curThemeEntry?curThemeEntry[1]:'';
   document.documentElement.setAttribute('data-theme',state.light?'light':'dark');
@@ -443,6 +483,21 @@ async function loadState(fillForms){
   state.world.forEach((w,i)=>{
     wb.innerHTML+=`<div class="row" style="margin-bottom:6px;"><input id="wn${i}" value="${w.n}"><input id="wo${i}" type="number" value="${w.o}" style="max-width:110px;"></div>`;
   });
+
+  const aiCard=document.getElementById('aiCard');
+  if(state.muse){
+    aiCard.style.display='block';
+    document.getElementById('aiProv').value=String(state.aiProv||0);
+    document.getElementById('aiTts').value=state.aiTts?'1':'0';
+    document.getElementById('aiMod').value=state.aiMod||'';
+    document.getElementById('aiVoi').value=state.aiVoi||'';
+    document.getElementById('aiSys').value=state.aiSys||'';
+    const kb=document.getElementById('aiKeyBadge');
+    kb.textContent=state.aiKeySet?('Kayıtlı ('+(state.aiKeyMask||'****')+')'):'Anahtar Yok';
+    kb.style.color=state.aiKeySet?'var(--ok)':'var(--amb)';
+  }else{
+    aiCard.style.display='none';
+  }
 }
 
 async function setTheme(i){await fetch('/api/theme?id='+i,{method:'POST'});toast('Tema değiştirildi');loadState(false);}
@@ -522,6 +577,29 @@ async function saveAll(){
   await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   toast('Tüm ayarlar kaydedildi!');loadState(true);
 }
+async function saveAi(){
+  const body={
+    prov:parseInt(document.getElementById('aiProv').value||0),
+    tts:document.getElementById('aiTts').value==='1',
+    key:document.getElementById('aiKey').value.trim(),
+    mod:document.getElementById('aiMod').value.trim(),
+    voi:document.getElementById('aiVoi').value.trim(),
+    sys:document.getElementById('aiSys').value.trim()
+  };
+  const r=await fetch('/api/ai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(r.ok){document.getElementById('aiKey').value='';toast('AI ayarları kaydedildi!');loadState(true);}
+  else{toast('AI kayıt hatası');}
+}
+async function runMicTest(){
+  const btn=document.getElementById('micBtn'), msg=document.getElementById('aiTestMsg');
+  btn.disabled=true; msg.textContent='2.5 sn mikrofona konuşun...';
+  try{
+    const r=await fetch('/api/mictest',{method:'POST'});
+    const d=await r.json();
+    msg.textContent=d.ok?('OK! Kanal:'+d.chan+' | peakL='+d.peakL+' peakR='+d.peakR+' | Hoparlörden dinleyin'):'Mikrofon testi başarısız';
+  }catch(e){msg.textContent='Bağlantı hatası';}
+  btn.disabled=false;
+}
 loadState(true);
 setInterval(()=>loadState(false), 4500);
 </script>
@@ -550,6 +628,21 @@ void handleState() {
     doc["theme"] = g_cfgPtr->clockTheme;
 #ifdef DISPLAY_TJC_480X272
     doc["tjc"] = true;
+#endif
+#ifdef ESP_MUSE_PROTO
+    doc["muse"] = true;
+    doc["aiProv"] = g_cfgPtr->aiProvider;
+    doc["aiKeySet"] = (g_cfgPtr->aiApiKey[0] != '\0');
+    char mask[12]{};
+    const size_t klen = strlen(g_cfgPtr->aiApiKey);
+    if (klen >= 6) {
+        snprintf(mask, sizeof(mask), "****%s", g_cfgPtr->aiApiKey + klen - 4);
+    }
+    doc["aiKeyMask"] = mask;
+    doc["aiMod"] = g_cfgPtr->aiModel;
+    doc["aiVoi"] = g_cfgPtr->aiVoice;
+    doc["aiSys"] = g_cfgPtr->aiSystem;
+    doc["aiTts"] = g_cfgPtr->aiTtsEnabled;
 #endif
     doc["page"] = static_cast<uint8_t>(g_activePage);
     doc["light"] = g_cfgPtr->lightTheme;
@@ -967,6 +1060,34 @@ void webUiStart(DeviceConfig& cfg) {
         };
         g_web.on("/api/mictest", HTTP_GET, handleMicTest);
         g_web.on("/api/mictest", HTTP_POST, handleMicTest);
+        g_web.on("/api/ai", HTTP_POST, []() {
+            if (!g_cfgPtr) {
+                g_web.send(500, "text/plain", "No config");
+                return;
+            }
+            JsonDocument doc;
+            if (deserializeJson(doc, g_web.arg("plain"))) {
+                g_web.send(400, "text/plain", "Bad JSON");
+                return;
+            }
+            g_cfgPtr->aiProvider = static_cast<uint8_t>(doc["prov"] | g_cfgPtr->aiProvider) % 2;
+            g_cfgPtr->aiTtsEnabled = doc["tts"] | g_cfgPtr->aiTtsEnabled;
+            const char* key = doc["key"] | "";
+            if (key[0] != '\0') {
+                strlcpy(g_cfgPtr->aiApiKey, key, sizeof(g_cfgPtr->aiApiKey));
+            }
+            const char* mod = doc["mod"] | "";
+            strlcpy(g_cfgPtr->aiModel, mod, sizeof(g_cfgPtr->aiModel));
+            const char* voi = doc["voi"] | "";
+            strlcpy(g_cfgPtr->aiVoice, voi, sizeof(g_cfgPtr->aiVoice));
+            const char* sys = doc["sys"] | "";
+            if (sys[0] != '\0') {
+                strlcpy(g_cfgPtr->aiSystem, sys, sizeof(g_cfgPtr->aiSystem));
+            }
+            saveConfig(*g_cfgPtr);
+            aiUpdateConfig(*g_cfgPtr);
+            g_web.send(200, "text/plain", "OK");
+        });
 #endif
 #if HAS_WIFI_OTA
         g_web.on("/api/ota", HTTP_POST,

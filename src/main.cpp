@@ -1,3 +1,4 @@
+#include "ai_assistant.h"
 #include "audio_radio.h"
 #include "battery.h"
 #include "config.h"
@@ -90,6 +91,11 @@ uint8_t g_tjcRadioSelIdx = 0;
 bool g_tjcRadioVolMode = false;
 bool g_tjcPageControlActive = false;
 uint8_t g_tjcUpdFocusBtn = 1;
+AiState g_ai{};
+uint32_t g_lastAiUpdatedMs = 0;
+int16_t g_aiScrollLine = 0;
+uint32_t g_aiPttPressStartMs = 0;
+bool g_aiPttRecording = false;
 #endif
 
 void showSplash(const char* subText) {
@@ -152,6 +158,16 @@ void enterPage(PageId nextPage) {
         uiWeatherLeave();
     }
 #endif
+#ifdef DISPLAY_TJC_480X272
+    if (g_page == PageId::AI_CHAT && nextPage != PageId::AI_CHAT) {
+        encoderSetPttMode(false);
+        if (g_aiPttRecording || aiGetStatus() == AiStatus::RECORDING) {
+            aiStopRecording(false);
+        }
+        g_aiPttRecording = false;
+        g_aiPttPressStartMs = 0;
+    }
+#endif
     g_page = nextPage;
     g_alarmEditIdx = -1;
     g_wxDetailDay = -1;
@@ -183,6 +199,15 @@ void enterPage(PageId nextPage) {
         radioCopyState(g_radio);
 #ifdef DISPLAY_TJC_480X272
         g_tjcRadioSelIdx = g_cfg.radioActiveIdx;
+#endif
+    } else if (g_page == PageId::AI_CHAT) {
+        radioStop();
+#ifdef DISPLAY_TJC_480X272
+        g_aiScrollLine = 0;
+        g_aiPttPressStartMs = 0;
+        g_aiPttRecording = false;
+        aiCopyState(g_ai);
+        encoderSetPttMode(true);
 #endif
     }
 #ifdef DISPLAY_TJC_480X272
@@ -426,18 +451,29 @@ void handleEncoderEvent(const EncoderEvent& ev, uint32_t now) {
         return;
     }
 
-    // 5) Menu page (4x2 grid)
+    // 5) Menu page
     if (g_page == PageId::MENU) {
+#ifdef ESP_MUSE_PROTO
+        constexpr uint8_t MENU_N = 9;
+#else
+        constexpr uint8_t MENU_N = 8;
+#endif
         if (delta != 0) {
             const uint8_t prev = g_tjcMenuIdx;
-            int next = (static_cast<int>(g_tjcMenuIdx) + delta) % 8;
-            if (next < 0) next += 8;
+            int next = (static_cast<int>(g_tjcMenuIdx) + delta) % MENU_N;
+            if (next < 0) next += MENU_N;
             g_tjcMenuIdx = static_cast<uint8_t>(next);
             uiTjcMenuUpdateFocus(g_cfg, prev, g_tjcMenuIdx, g_upd.available);
         } else if (ev.type == EncoderEventType::CLICK) {
             if (g_tjcMenuIdx < 7) {
                 enterPage(TJC_NAV_PAGES[g_tjcMenuIdx]);
-            } else {
+            }
+#ifdef ESP_MUSE_PROTO
+            else if (g_tjcMenuIdx == 7) {
+                enterPage(PageId::AI_CHAT);
+            }
+#endif
+            else {
                 g_tjcSettingsIdx = 0;
                 enterPage(PageId::SETTINGS);
             }
@@ -448,6 +484,20 @@ void handleEncoderEvent(const EncoderEvent& ev, uint32_t now) {
             g_dirty = true;
         } else if (ev.type == EncoderEventType::LONG_PRESS) {
             enterPage(PageId::CLOCK);
+        }
+        return;
+    }
+
+    // 5b) AI Assistant Push-to-Talk page
+    if (g_page == PageId::AI_CHAT) {
+        if (delta != 0) {
+            g_aiScrollLine = max<int16_t>(0, g_aiScrollLine + delta);
+            g_dirty = true;
+        } else if (ev.type == EncoderEventType::DOUBLE_CLICK || ev.type == EncoderEventType::PRESS_CCW) {
+            aiCancel();
+            g_aiPttRecording = false;
+            g_aiPttPressStartMs = 0;
+            enterPage(PageId::MENU);
         }
         return;
     }
@@ -1112,6 +1162,8 @@ void setup() {
     netStartTask();
     radioInit(g_cfg);
     radioStartTask();
+    aiInit(g_cfg);
+    aiStartTask();
     uiPomodoroInit(g_pomo);
 
     if (WiFi.status() == WL_CONNECTED) {
@@ -1137,6 +1189,7 @@ static void tjcRedrawActivePage(bool fetching) {
         case PageId::MENU:     uiTjcMenuDraw(g_cfg, g_tjcMenuIdx, g_upd.available); break;
         case PageId::SETTINGS: uiTjcSettingsDraw(g_cfg, g_upd, g_tjcSettingsIdx); break;
         case PageId::NIGHT:    uiTjcNightDraw(g_cfg, g_wx); break;
+        case PageId::AI_CHAT:  uiTjcAiDraw(g_cfg, g_ai, g_aiScrollLine); break;
         default: break;
     }
     encoderClearPending();
@@ -1155,6 +1208,25 @@ void loop() {
 
 #ifdef DISPLAY_TJC_480X272
     handleEncoderEvent(encoderPoll(), now);
+    if (g_page == PageId::AI_CHAT) {
+        const bool down = encoderIsButtonStableDown();
+        if (down) {
+            if (g_aiPttPressStartMs == 0) {
+                g_aiPttPressStartMs = now;
+            } else if (!g_aiPttRecording && (now - g_aiPttPressStartMs) >= 140) {
+                g_aiPttRecording = true;
+                g_aiScrollLine = 0;
+                aiStartRecording();
+            }
+        } else {
+            if (g_aiPttRecording) {
+                g_aiPttRecording = false;
+                aiStopRecording(true);
+                encoderSuppressNextClick();
+            }
+            g_aiPttPressStartMs = 0;
+        }
+    }
     if (encoderPollBootPortal(now)) {
         radioStop();
         runSetupPortal(g_cfg);
@@ -1253,6 +1325,18 @@ void loop() {
             g_lastRadioUpdatedMs = g_radio.updatedAtMs;
             if (g_page == PageId::MUSIC) g_dirty = true;
         }
+#ifdef DISPLAY_TJC_480X272
+        aiCopyState(g_ai);
+        if (g_ai.updatedAtMs != g_lastAiUpdatedMs) {
+            g_lastAiUpdatedMs = g_ai.updatedAtMs;
+            if (g_page == PageId::AI_CHAT) {
+                if (g_ai.status == AiStatus::THINKING || g_ai.status == AiStatus::SPEAKING) {
+                    g_aiScrollLine = 0;
+                }
+                g_dirty = true;
+            }
+        }
+#endif
         if (fetching != g_lastFetching) {
             g_lastFetching = fetching;
             if (g_page != PageId::CLOCK && g_page != PageId::NIGHT && g_page != PageId::SETTINGS) {
@@ -1325,6 +1409,12 @@ void loop() {
             uiMusicDrawMeter(tft, g_radio);
 #endif
         }
+#ifdef DISPLAY_TJC_480X272
+        else if (g_page == PageId::AI_CHAT && !g_dirty &&
+                 (g_ai.status == AiStatus::RECORDING || g_ai.status == AiStatus::SPEAKING)) {
+            uiTjcAiDrawMeter(g_ai);
+        }
+#endif
 
 #ifdef DISPLAY_TJC_480X272
         if (!g_draggingSlider && !g_updatePromptOpen && g_dirty) {

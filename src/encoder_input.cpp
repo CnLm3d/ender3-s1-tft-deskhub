@@ -38,6 +38,7 @@ uint32_t g_firstClickReleaseMs = 0;
 uint8_t  g_lastLogState        = 0xFF;
 uint32_t g_bootDownAtMs        = 0;
 bool     g_bootFired           = false;
+bool     g_pttMode             = false;
 
 static inline uint8_t IRAM_ATTR fastReadPin(int pin) {
     return (pin < 32) ? static_cast<uint8_t>((GPIO.in >> pin) & 1U)
@@ -109,6 +110,19 @@ bool encoderIsButtonPressedNow() {
     }
     delay(15);
     return (digitalRead(TJC_ENC_BTN_PIN) == LOW);
+}
+
+bool encoderIsButtonStableDown() {
+    return g_btnStableDown;
+}
+
+void encoderSetPttMode(bool enabled) {
+    g_pttMode = enabled;
+}
+
+void encoderSuppressNextClick() {
+    g_longFired = true;
+    g_clickPending = false;
 }
 
 void encoderClearPending() {
@@ -208,7 +222,7 @@ EncoderEvent encoderPoll() {
                     g_firstClickReleaseMs = now;
                 }
             }
-        } else if (g_btnStableDown && !g_longFired && !g_btnComboUsed && (now - g_btnDownAtMs) >= BTN_LONG_PRESS_MS) {
+        } else if (!g_pttMode && g_btnStableDown && !g_longFired && !g_btnComboUsed && (now - g_btnDownAtMs) >= BTN_LONG_PRESS_MS) {
             g_longFired = true;
             g_clickPending = false;
             Serial.println("[ENC] ev=LONG_PRESS");

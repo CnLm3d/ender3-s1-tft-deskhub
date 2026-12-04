@@ -22,5 +22,8 @@ EncoderEvent encoderPoll();
 void encoderClearPending();
 bool encoderHasPendingInput();
 bool encoderIsButtonPressedNow();
+bool encoderIsButtonStableDown();
+void encoderSetPttMode(bool enabled);
+void encoderSuppressNextClick();
 bool encoderPollBootPortal(uint32_t nowMs);
 void encoderFeedbackBeep(uint8_t buzzerPin, EncoderEventType evType);
