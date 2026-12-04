@@ -1722,7 +1722,9 @@ void uiTjcAiDraw(const DeviceConfig& cfg, const AiState& ai, int16_t scrollLine)
     tjcFillRoundRect(12, 106, 456, 128, 8, p.surface);
     tjcDrawRoundRect(12, 106, 456, 128, 8, p.border);
 
-    if (ai.answer[0]) {
+    if (ai.status == AiStatus::ERROR && ai.statusMsg[0]) {
+        tjcDrawWrappedText(22, 118, 434, 21, 5, ai.statusMsg, TjcFont::F8X16, p.err, p.surface, false);
+    } else if (ai.answer[0]) {
         String lines[28];
         const uint8_t totalLines = wrapAiLines(ai.answer, 434, lines, 28);
         constexpr uint8_t VISIBLE_LINES = 6;

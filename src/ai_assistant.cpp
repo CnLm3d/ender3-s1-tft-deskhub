@@ -6,6 +6,7 @@
 #include "config.h"
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <HTTPClient.h>
 #include <MP3DecoderHelix.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
@@ -38,6 +39,9 @@ char g_cfgModel[48]{};
 char g_cfgVoice[24]{};
 char g_cfgSystem[160]{};
 bool g_cfgTtsEnabled = true;
+
+String g_discoveredGeminiChat;
+String g_discoveredGeminiTts;
 
 AiTurn g_history[AI_HISTORY_TURNS]{};
 uint8_t g_historyCount = 0;
@@ -669,10 +673,164 @@ void openAiSpeak(const char* apiKey, const char* voice, const String& text) {
 
 // ---------------- Google Gemini Provider ----------------
 
-bool geminiAskAudio(const char* apiKey, const char* model, const char* sysPrompt,
-                    const uint8_t* wav, size_t wavLen,
-                    String& questionOut, String& answerOut, char* errOut, size_t errSz) {
-    const char* useModel = (model && model[0]) ? model : "gemini-2.5-flash";
+int scoreGeminiChatModel(const String& id) {
+    if (!id.startsWith("gemini-")) return -1;
+    if (id.indexOf("embedding") >= 0 || id.indexOf("-tts") >= 0 ||
+        id.indexOf("-image") >= 0 || id.indexOf("robotics") >= 0 ||
+        id.indexOf("computer-use") >= 0 || id.indexOf("bisect") >= 0 ||
+        id.indexOf("customtools") >= 0) {
+        return -1;
+    }
+    if (id == "gemini-2.5-flash" || id == "gemini-2.0-flash" || id == "gemini-pro-latest") return -1;
+    if (id == "gemini-flash-lite-latest") return 9000;
+    if (id == "gemini-3.5-flash-lite" || id == "gemini-3.1-flash-lite") return 8600;
+    if (id == "gemini-flash-latest") return 7500;
+    int score = 100;
+    // Extract version number after "gemini-" (e.g. 2.5 -> 250, 3 -> 300, 3.8 -> 380)
+    int maj = 0, minv = 0;
+    size_t idx = 7;
+    while (idx < id.length() && isDigit(static_cast<unsigned char>(id[idx]))) {
+        maj = maj * 10 + (id[idx] - '0');
+        ++idx;
+    }
+    if (idx < id.length() && id[idx] == '.') {
+        ++idx;
+        if (idx < id.length() && isDigit(static_cast<unsigned char>(id[idx]))) {
+            minv = id[idx] - '0';
+        }
+    }
+    score += maj * 100 + minv * 10;
+    if (id.indexOf("flash") >= 0) score += 2000;
+    if (id.indexOf("lite") >= 0) score -= 400;
+    if (id.indexOf("pro") >= 0) score += 400;
+    if (id.indexOf("preview") >= 0) score -= 250;
+    if (id.indexOf("exp") >= 0 || id.indexOf("-00") >= 0) score -= 350;
+    if (id.indexOf("native-audio") >= 0 || id.indexOf("live") >= 0) return -1;
+    return score;
+}
+
+int scoreGeminiTtsModel(const String& id) {
+    if (!id.startsWith("gemini-")) return -1;
+    if (id.indexOf("-tts") < 0) return -1;
+    if (id == "gemini-3.8-flash-tts") return 9000;
+    int score = 500;
+    int maj = 0, minv = 0;
+    size_t idx = 7;
+    while (idx < id.length() && isDigit(static_cast<unsigned char>(id[idx]))) {
+        maj = maj * 10 + (id[idx] - '0');
+        ++idx;
+    }
+    if (idx < id.length() && id[idx] == '.') {
+        ++idx;
+        if (idx < id.length() && isDigit(static_cast<unsigned char>(id[idx]))) {
+            minv = id[idx] - '0';
+        }
+    }
+    score += maj * 100 + minv * 10;
+    if (id.indexOf("flash") >= 0) score += 300;
+    if (id.indexOf("pro") >= 0) score += 100;
+    return score;
+}
+
+bool geminiDiscoverModels(const char* apiKey, String& chatModelOut, String& ttsModelOut,
+                          String* allModelsOut = nullptr, char* errOut = nullptr, size_t errSz = 0) {
+    chatModelOut = "";
+    ttsModelOut = "";
+    if (allModelsOut) *allModelsOut = "";
+
+    WiFiClientSecure cli;
+    cli.setInsecure();
+    cli.setTimeout(20000);
+    if (!cli.connect("generativelanguage.googleapis.com", 443)) {
+        if (errOut && errSz) strlcpy(errOut, "Gemini ListModels bağlantısı başarısız", errSz);
+        return false;
+    }
+
+    cli.print("GET /v1beta/models?pageSize=100 HTTP/1.1\r\n");
+    cli.print("Host: generativelanguage.googleapis.com\r\n");
+    cli.printf("x-goog-api-key: %s\r\n", apiKey);
+    cli.print("Connection: close\r\n\r\n");
+    cli.flush();
+
+    HttpStreamReader reader;
+    int code = 0;
+    if (!reader.begin(cli, code, 20000)) {
+        cli.stop();
+        if (errOut && errSz) strlcpy(errOut, "Gemini ListModels yanıt vermedi", errSz);
+        return false;
+    }
+    if (code < 200 || code >= 300) {
+        String errBody = reader.readAllString(4096);
+        cli.stop();
+        if (errOut && errSz) formatHttpErr(code, errBody.c_str(), errOut, errSz);
+        return false;
+    }
+
+    // Stream-scan for "\"models/" tokens to avoid allocating 40+ KB JSON DOM
+    const char PREFIX[] = "\"models/";
+    uint8_t pIdx = 0;
+    bool inId = false;
+    String curId;
+    int bestChatScore = -1;
+    int bestTtsScore = -1;
+    uint16_t foundCount = 0;
+
+    uint8_t rx[512];
+    while (!g_cancelReq) {
+        const int n = reader.read(rx, sizeof(rx), 15000);
+        if (n <= 0) break;
+        for (int i = 0; i < n; ++i) {
+            const char c = static_cast<char>(rx[i]);
+            if (inId) {
+                if (c == '"' || curId.length() >= 64) {
+                    inId = false;
+                    if (curId.startsWith("gemini-")) {
+                        const int cs = scoreGeminiChatModel(curId);
+                        const int ts = scoreGeminiTtsModel(curId);
+                        if (cs > bestChatScore) {
+                            bestChatScore = cs;
+                            chatModelOut = curId;
+                        }
+                        if (ts > bestTtsScore) {
+                            bestTtsScore = ts;
+                            ttsModelOut = curId;
+                        }
+                        if (allModelsOut && (cs >= 0 || ts >= 0) && allModelsOut->length() < 900) {
+                            if (allModelsOut->length() > 0) *allModelsOut += ", ";
+                            *allModelsOut += curId;
+                        }
+                        ++foundCount;
+                    }
+                    curId = "";
+                } else {
+                    curId += c;
+                }
+            } else {
+                if (c == PREFIX[pIdx]) {
+                    ++pIdx;
+                    if (pIdx == 8) {
+                        inId = true;
+                        pIdx = 0;
+                        curId = "";
+                    }
+                } else {
+                    pIdx = (c == PREFIX[0]) ? 1 : 0;
+                }
+            }
+        }
+    }
+    cli.stop();
+    if (chatModelOut.length() == 0 && errOut && errSz) {
+        snprintf(errOut, errSz, "ListModels boş (%u model)", static_cast<unsigned>(foundCount));
+    }
+    return (chatModelOut.length() > 0 || ttsModelOut.length() > 0);
+}
+
+bool geminiAskAudioOnce(const char* apiKey, const char* useModel, const char* sysPrompt,
+                        const uint8_t* wav, size_t wavLen,
+                        String& questionOut, String& answerOut,
+                        int& httpCodeOut, char* errOut, size_t errSz) {
+    httpCodeOut = 0;
 
     String promptText;
     if (sysPrompt && sysPrompt[0]) {
@@ -699,7 +857,7 @@ bool geminiAskAudio(const char* apiKey, const char* model, const char* sysPrompt
     prefix += escPrompt;
     prefix += "},{\"inline_data\":{\"mime_type\":\"audio/wav\",\"data\":\"";
 
-    static constexpr char SUFFIX[] = "\"}}]}],\"generationConfig\":{\"temperature\":0.6,\"maxOutputTokens\":350}}";
+    static constexpr char SUFFIX[] = "\"}}]}],\"generationConfig\":{\"temperature\":0.6,\"maxOutputTokens\":768}}";
     const size_t b64Len = ((wavLen + 2U) / 3U) * 4U;
     const size_t totalLen = prefix.length() + b64Len + strlen(SUFFIX);
 
@@ -711,11 +869,16 @@ bool geminiAskAudio(const char* apiKey, const char* model, const char* sysPrompt
         return false;
     }
 
-    cli.printf("POST /v1beta/models/%s:generateContent?key=%s HTTP/1.1\r\n", useModel, apiKey);
-    cli.print("Host: generativelanguage.googleapis.com\r\n");
-    cli.print("Content-Type: application/json\r\n");
-    cli.printf("Content-Length: %u\r\n", static_cast<unsigned>(totalLen));
-    cli.print("Connection: close\r\n\r\n");
+    String hdr;
+    hdr.reserve(256);
+    hdr += "POST /v1beta/models/";
+    hdr += useModel;
+    hdr += ":generateContent HTTP/1.1\r\nHost: generativelanguage.googleapis.com\r\nx-goog-api-key: ";
+    hdr += apiKey;
+    hdr += "\r\nContent-Type: application/json\r\nContent-Length: ";
+    hdr += String(static_cast<unsigned long>(totalLen));
+    hdr += "\r\nConnection: close\r\n\r\n";
+    writeAll(cli, reinterpret_cast<const uint8_t*>(hdr.c_str()), hdr.length());
 
     writeAll(cli, reinterpret_cast<const uint8_t*>(prefix.c_str()), prefix.length());
 
@@ -738,6 +901,7 @@ bool geminiAskAudio(const char* apiKey, const char* model, const char* sysPrompt
         strlcpy(errOut, "Gemini yanıt vermedi", errSz);
         return false;
     }
+    httpCodeOut = code;
     String body = reader.readAllString(16384);
     cli.stop();
 
@@ -782,7 +946,59 @@ bool geminiAskAudio(const char* apiKey, const char* model, const char* sysPrompt
     return true;
 }
 
-void geminiSpeak(const char* apiKey, const char* voice, const String& text) {
+bool geminiAskAudio(const char* apiKey, const char* model, const char* sysPrompt,
+                    const uint8_t* wav, size_t wavLen,
+                    String& questionOut, String& answerOut, char* errOut, size_t errSz) {
+    const bool hasCustomModel = (model && model[0] != '\0');
+    String useModel = hasCustomModel ? String(model) : g_discoveredGeminiChat;
+    if (useModel.length() == 0) {
+        String discChat, discTts;
+        if (geminiDiscoverModels(apiKey, discChat, discTts)) {
+            if (discChat.length() > 0) g_discoveredGeminiChat = discChat;
+            if (discTts.length() > 0) g_discoveredGeminiTts = discTts;
+        }
+        useModel = g_discoveredGeminiChat.length() > 0 ? g_discoveredGeminiChat : String("gemini-flash-lite-latest");
+    }
+
+    int httpCode = 0;
+    if (geminiAskAudioOnce(apiKey, useModel.c_str(), sysPrompt, wav, wavLen,
+                           questionOut, answerOut, httpCode, errOut, errSz)) {
+        if (!hasCustomModel) g_discoveredGeminiChat = useModel;
+        return true;
+    }
+
+    if ((httpCode == 404 || httpCode == 0) && !hasCustomModel) {
+        String discChat, discTts;
+        geminiDiscoverModels(apiKey, discChat, discTts);
+        if (discTts.length() > 0) g_discoveredGeminiTts = discTts;
+        const String candidates[] = {discChat, String("gemini-flash-lite-latest"), String("gemini-3.1-flash-lite"), String("gemini-3.5-flash-lite")};
+        for (const String& cand : candidates) {
+            if (cand.length() == 0 || cand == useModel) continue;
+            int candCode = 0;
+            if (geminiAskAudioOnce(apiKey, cand.c_str(), sysPrompt, wav, wavLen,
+                                   questionOut, answerOut, candCode, errOut, errSz)) {
+                g_discoveredGeminiChat = cand;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool geminiSpeak(const char* apiKey, const char* voice, const String& text, char* ttsErrOut, size_t ttsErrSz) {
+    if (ttsErrOut && ttsErrSz) ttsErrOut[0] = '\0';
+    if (g_discoveredGeminiTts.length() == 0) {
+        String discChat, discTts;
+        if (geminiDiscoverModels(apiKey, discChat, discTts)) {
+            if (discChat.length() > 0 && g_discoveredGeminiChat.length() == 0) g_discoveredGeminiChat = discChat;
+            if (discTts.length() > 0) g_discoveredGeminiTts = discTts;
+        }
+    }
+    const String primaryTts = g_discoveredGeminiTts.length() > 0
+                                  ? g_discoveredGeminiTts
+                                  : String("gemini-2.5-flash-preview-tts");
+    const String fallbackTts = "gemini-2.5-flash-preview-tts";
+
     JsonDocument req;
     JsonArray contents = req["contents"].to<JsonArray>();
     JsonObject c0 = contents.add<JsonObject>();
@@ -802,31 +1018,55 @@ void geminiSpeak(const char* apiKey, const char* voice, const String& text) {
     WiFiClientSecure cli;
     cli.setInsecure();
     cli.setTimeout(30000);
-    if (!cli.connect("generativelanguage.googleapis.com", 443)) return;
-
-    cli.printf("POST /v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=%s HTTP/1.1\r\n", apiKey);
-    cli.print("Host: generativelanguage.googleapis.com\r\n");
-    cli.print("Content-Type: application/json\r\n");
-    cli.printf("Content-Length: %u\r\n", static_cast<unsigned>(payload.length()));
-    cli.print("Connection: close\r\n\r\n");
-    writeAll(cli, reinterpret_cast<const uint8_t*>(payload.c_str()), payload.length());
-    cli.flush();
-
     HttpStreamReader reader;
-    int code = 0;
-    if (!reader.begin(cli, code, 30000) || code < 200 || code >= 300) {
+    String activeTts = primaryTts;
+    bool gotAudioStream = false;
+
+    for (uint8_t attempt = 0; attempt < 2; ++attempt) {
+        if (attempt == 1) {
+            if (primaryTts == fallbackTts) break;
+            activeTts = fallbackTts;
+        }
+        if (!cli.connect("generativelanguage.googleapis.com", 443)) {
+            if (ttsErrOut && ttsErrSz) strlcpy(ttsErrOut, "TTS bağlantısı yok", ttsErrSz);
+            return false;
+        }
+
+        String hdr;
+        hdr.reserve(256);
+        hdr += "POST /v1beta/models/";
+        hdr += activeTts;
+        hdr += ":generateContent HTTP/1.1\r\nHost: generativelanguage.googleapis.com\r\nx-goog-api-key: ";
+        hdr += apiKey;
+        hdr += "\r\nContent-Type: application/json\r\nContent-Length: ";
+        hdr += String(static_cast<unsigned long>(payload.length()));
+        hdr += "\r\nConnection: close\r\n\r\n";
+        writeAll(cli, reinterpret_cast<const uint8_t*>(hdr.c_str()), hdr.length());
+        writeAll(cli, reinterpret_cast<const uint8_t*>(payload.c_str()), payload.length());
+        cli.flush();
+
+        int code = 0;
+        if (reader.begin(cli, code, 30000) && code >= 200 && code < 300) {
+            g_discoveredGeminiTts = activeTts;
+            gotAudioStream = true;
+            break;
+        }
+        if (ttsErrOut && ttsErrSz) {
+            snprintf(ttsErrOut, ttsErrSz, "TTS HTTP %d (%s)", code, activeTts.c_str());
+        }
         cli.stop();
-        return;
+        if (code != 404 && code != 400) break;
     }
+    if (!gotAudioStream) return false;
 
     if (!audioAcquireI2S(2500)) {
         cli.stop();
-        return;
+        return false;
     }
     if (!audioStartTxStream(24000)) {
         audioReleaseI2S();
         cli.stop();
-        return;
+        return false;
     }
 
     // Stream-scan JSON for "data":"<base64>" and decode L16 24kHz mono PCM on the fly
@@ -926,6 +1166,7 @@ void geminiSpeak(const char* apiKey, const char* voice, const String& text) {
     audioStopTxStream();
     audioReleaseI2S();
     cli.stop();
+    return true;
 }
 
 void runAiConversation() {
@@ -961,7 +1202,7 @@ void runAiConversation() {
     uint8_t* wav = recordPttWav(wavLen, durMs);
     if (!wav) return;
 
-    char errMsg[96]{};
+    char errMsg[128]{};
     String question;
     String answer;
     bool ok = false;
@@ -985,16 +1226,19 @@ void runAiConversation() {
 
     pushHistory(question.c_str(), answer.c_str());
 
+    char ttsWarn[64]{};
     if (ttsEn && !g_cancelReq) {
         setAiStatus(AiStatus::SPEAKING, "Sesli yanıtlanıyor...", question.c_str(), answer.c_str());
         if (prov == 0) {
             openAiSpeak(apiKey, voice, answer);
         } else {
-            geminiSpeak(apiKey, voice, answer);
+            geminiSpeak(apiKey, voice, answer, ttsWarn, sizeof(ttsWarn));
         }
     }
 
-    setAiStatus(AiStatus::IDLE, "Hazır • Basılı Tut & Konuş", question.c_str(), answer.c_str());
+    setAiStatus(AiStatus::IDLE,
+                ttsWarn[0] ? ttsWarn : "Hazır • Basılı Tut & Konuş",
+                question.c_str(), answer.c_str());
 }
 
 void aiTask(void* param) {
@@ -1027,6 +1271,8 @@ void aiUpdateConfig(const DeviceConfig& cfg) {
         strlcpy(g_cfgVoice, cfg.aiVoice, sizeof(g_cfgVoice));
         strlcpy(g_cfgSystem, cfg.aiSystem, sizeof(g_cfgSystem));
         g_cfgTtsEnabled = cfg.aiTtsEnabled;
+        g_discoveredGeminiChat = "";
+        g_discoveredGeminiTts = "";
         xSemaphoreGive(g_aiCfgMux);
     }
     if (xSemaphoreTake(g_aiStateMux, pdMS_TO_TICKS(50))) {
@@ -1086,6 +1332,287 @@ uint8_t aiGetAudioLevel() {
     return g_aiAudioLevel;
 }
 
+bool aiRunSelfTest(String& reportJsonOut,
+                   const char* overrideModel,
+                   uint32_t timeoutMs,
+                   const char* thinkingLevel,
+                   bool testTts) {
+    uint8_t prov = 0;
+    char apiKey[200]{};
+    char model[48]{};
+    char voice[24]{};
+    if (xSemaphoreTake(g_aiCfgMux, pdMS_TO_TICKS(50))) {
+        prov = g_cfgProvider;
+        strlcpy(apiKey, g_cfgApiKey, sizeof(apiKey));
+        strlcpy(model, g_cfgModel, sizeof(model));
+        strlcpy(voice, g_cfgVoice, sizeof(voice));
+        xSemaphoreGive(g_aiCfgMux);
+    }
+
+    JsonDocument doc;
+    doc["provider"] = prov;
+    doc["hasKey"] = (apiKey[0] != '\0');
+    if (apiKey[0] == '\0') {
+        doc["ok"] = false;
+        doc["error"] = "API key not set";
+        serializeJson(doc, reportJsonOut);
+        return false;
+    }
+
+    if (prov == 0) {
+        String ans;
+        char err[128]{};
+        const bool ok = openAiChat(apiKey, model, "Sadece OK yaz.", String("Merhaba"), ans, err, sizeof(err));
+        doc["ok"] = ok;
+        doc["chatModel"] = model[0] ? model : "gpt-4o-mini";
+        doc["pingReply"] = ans;
+        doc["error"] = err;
+        serializeJson(doc, reportJsonOut);
+        return ok;
+    }
+
+    const bool hasOverride = (overrideModel && overrideModel[0] != '\0');
+    const bool hasCustomModel = hasOverride || (model[0] != '\0');
+
+    String discChat, discTts, allModels;
+    char discErr[128]{};
+    if (!hasOverride || testTts) {
+        geminiDiscoverModels(apiKey, discChat, discTts, &allModels, discErr, sizeof(discErr));
+        if (discChat.length() > 0 && g_discoveredGeminiChat.length() == 0) g_discoveredGeminiChat = discChat;
+        if (discTts.length() > 0) g_discoveredGeminiTts = discTts;
+    }
+
+    String useModel = hasOverride ? String(overrideModel)
+                    : (model[0] != '\0' ? String(model)
+                    : (discChat.length() > 0 ? discChat : String("gemini-flash-lite-latest")));
+
+    JsonDocument reqDoc;
+    JsonArray reqContents = reqDoc["contents"].to<JsonArray>();
+    JsonObject rc0 = reqContents.add<JsonObject>();
+    rc0["role"] = "user";
+    JsonArray rp = rc0["parts"].to<JsonArray>();
+    rp.add<JsonObject>()["text"] = "Sadece OK yaz.";
+    JsonObject rgc = reqDoc["generationConfig"].to<JsonObject>();
+    rgc["maxOutputTokens"] = 256;
+    if (thinkingLevel && thinkingLevel[0] != '\0' && strcmp(thinkingLevel, "none") != 0) {
+        rgc["thinkingConfig"]["thinkingLevel"] = thinkingLevel;
+    }
+    String payload;
+    serializeJson(reqDoc, payload);
+
+    int pingCode = 0;
+    String pingReply;
+    String finishReason;
+    char pingErr[128]{};
+    if (discErr[0]) strlcpy(pingErr, discErr, sizeof(pingErr));
+    String rawErrBody;
+    String httpErrStr;
+    JsonArray tries = doc["tries"].to<JsonArray>();
+    const uint32_t t0 = millis();
+
+    auto tryPing = [&](const String& mdl) -> int {
+        const uint32_t m0 = millis();
+        WiFiClientSecure cli;
+        cli.setInsecure();
+        cli.setTimeout(timeoutMs);
+        HTTPClient http;
+        http.useHTTP10(true);
+        http.setTimeout(timeoutMs);
+        const String url = "https://generativelanguage.googleapis.com/v1beta/models/" + mdl + ":generateContent";
+        String mReply, mFinish, mRawErr;
+        char mErr[128]{};
+        int code = -100;
+        if (!http.begin(cli, url)) {
+            strlcpy(mErr, "HTTPClient begin failed", sizeof(mErr));
+        } else {
+            http.addHeader("x-goog-api-key", apiKey);
+            http.addHeader("Content-Type", "application/json");
+            code = http.POST(payload);
+            if (code > 0) {
+                String body = http.getString();
+                if (code >= 200 && code < 300) {
+                    JsonDocument rdoc;
+                    if (!deserializeJson(rdoc, body)) {
+                        mReply = String(rdoc["candidates"][0]["content"]["parts"][0]["text"] | "");
+                        mReply.trim();
+                        mFinish = String(rdoc["candidates"][0]["finishReason"] | "");
+                    }
+                    if (mReply.length() == 0) {
+                        mRawErr = body.substring(0, 512);
+                    }
+                } else {
+                    mRawErr = body.substring(0, 512);
+                    formatHttpErr(code, body.c_str(), mErr, sizeof(mErr));
+                }
+            } else {
+                httpErrStr = http.errorToString(code);
+                snprintf(mErr, sizeof(mErr), "HTTPClient err %d: %s", code, httpErrStr.c_str());
+            }
+            http.end();
+        }
+        const uint32_t elapsed = millis() - m0;
+        JsonObject tObj = tries.add<JsonObject>();
+        tObj["model"] = mdl;
+        tObj["http"] = code;
+        tObj["ms"] = elapsed;
+        tObj["reply"] = mReply;
+        if (mFinish.length() > 0) tObj["finishReason"] = mFinish;
+        if (mErr[0]) tObj["err"] = mErr;
+
+        pingReply = mReply;
+        finishReason = mFinish;
+        strlcpy(pingErr, mErr, sizeof(pingErr));
+        if (mRawErr.length() > 0) rawErrBody = mRawErr;
+        return code;
+    };
+
+    if (hasOverride) {
+        pingCode = tryPing(useModel);
+    } else {
+        const String candidates[] = {
+            useModel,
+            String("gemini-flash-lite-latest"),
+            String("gemini-3.1-flash-lite"),
+            String("gemini-3.5-flash-lite"),
+            String("gemini-3.8-flash"),
+        };
+        String attempted[5];
+        uint8_t attCount = 0;
+        for (const String& cand : candidates) {
+            if (cand.length() == 0) continue;
+            bool dup = false;
+            for (uint8_t i = 0; i < attCount; ++i) {
+                if (attempted[i] == cand) { dup = true; break; }
+            }
+            if (dup) continue;
+            if (attCount < 5) attempted[attCount++] = cand;
+
+            const int code = tryPing(cand);
+            pingCode = code;
+            useModel = cand;
+            if (code >= 200 && code < 300) {
+                if (!hasCustomModel) g_discoveredGeminiChat = cand;
+                pingErr[0] = '\0';
+                httpErrStr = "";
+                if (pingReply.length() > 0) rawErrBody = "";
+                break;
+            }
+            if (hasCustomModel) break;
+        }
+    }
+    const uint32_t pingMs = millis() - t0;
+
+    const bool chatOk = (pingCode >= 200 && pingCode < 300);
+    doc["ok"] = chatOk;
+    doc["chatModel"] = useModel;
+    doc["thinkingLevel"] = thinkingLevel ? thinkingLevel : "none";
+    doc["timeoutMs"] = timeoutMs;
+    doc["pingHttp"] = pingCode;
+    doc["pingMs"] = pingMs;
+    doc["pingReply"] = pingReply;
+    if (finishReason.length() > 0) doc["finishReason"] = finishReason;
+    doc["error"] = pingErr;
+    if (httpErrStr.length() > 0) doc["httpErr"] = httpErrStr;
+    if (rawErrBody.length() > 0) doc["rawErr"] = rawErrBody;
+
+    String activeTts = discTts.length() > 0 ? discTts : String("gemini-2.5-flash-preview-tts");
+    doc["ttsModel"] = activeTts;
+
+    if (testTts) {
+        JsonDocument treq;
+        JsonArray tc = treq["contents"].to<JsonArray>();
+        JsonObject tc0 = tc.add<JsonObject>();
+        tc0["role"] = "user";
+        tc0["parts"].to<JsonArray>().add<JsonObject>()["text"] = "Merhaba";
+        JsonObject tgc = treq["generationConfig"].to<JsonObject>();
+        tgc["responseModalities"].to<JsonArray>().add("AUDIO");
+        tgc["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"] =
+            (voice[0] != '\0') ? voice : "Kore";
+        String tPayload;
+        serializeJson(treq, tPayload);
+
+        auto probeTts = [&](const String& tModel, int& codeOut, uint32_t& msOut, size_t& bytesOut, String& errOutStr) {
+            const uint32_t ts0 = millis();
+            codeOut = 0;
+            bytesOut = 0;
+            errOutStr = "";
+            WiFiClientSecure cli;
+            cli.setInsecure();
+            cli.setTimeout(timeoutMs);
+            if (!cli.connect("generativelanguage.googleapis.com", 443)) {
+                errOutStr = "TTS TLS connect failed";
+                msOut = millis() - ts0;
+                return;
+            }
+            String hdr;
+            hdr.reserve(256);
+            hdr += "POST /v1beta/models/";
+            hdr += tModel;
+            hdr += ":generateContent HTTP/1.1\r\nHost: generativelanguage.googleapis.com\r\nx-goog-api-key: ";
+            hdr += apiKey;
+            hdr += "\r\nContent-Type: application/json\r\nContent-Length: ";
+            hdr += String(static_cast<unsigned long>(tPayload.length()));
+            hdr += "\r\nConnection: close\r\n\r\n";
+            writeAll(cli, reinterpret_cast<const uint8_t*>(hdr.c_str()), hdr.length());
+            writeAll(cli, reinterpret_cast<const uint8_t*>(tPayload.c_str()), tPayload.length());
+            cli.flush();
+
+            HttpStreamReader reader;
+            if (!reader.begin(cli, codeOut, timeoutMs)) {
+                errOutStr = "TTS read timeout";
+                cli.stop();
+                msOut = millis() - ts0;
+                return;
+            }
+            if (codeOut >= 200 && codeOut < 300) {
+                uint8_t sink[512];
+                while (true) {
+                    const int n = reader.read(sink, sizeof(sink), timeoutMs);
+                    if (n <= 0) break;
+                    bytesOut += static_cast<size_t>(n);
+                }
+            } else {
+                errOutStr = reader.readAllString(512);
+            }
+            cli.stop();
+            msOut = millis() - ts0;
+        };
+
+        int ttsHttp = 0;
+        uint32_t ttsMs = 0;
+        size_t ttsBytes = 0;
+        String ttsErrStr;
+        probeTts(activeTts, ttsHttp, ttsMs, ttsBytes, ttsErrStr);
+        if ((ttsHttp == 404 || ttsHttp == 400 || ttsHttp == 0) && activeTts != "gemini-2.5-flash-preview-tts") {
+            const String fbTts = "gemini-2.5-flash-preview-tts";
+            int fbHttp = 0;
+            uint32_t fbMs = 0;
+            size_t fbBytes = 0;
+            String fbErr;
+            probeTts(fbTts, fbHttp, fbMs, fbBytes, fbErr);
+            if (fbHttp >= 200 && fbHttp < 300) {
+                activeTts = fbTts;
+                g_discoveredGeminiTts = fbTts;
+                ttsHttp = fbHttp;
+                ttsMs = fbMs;
+                ttsBytes = fbBytes;
+                ttsErrStr = "";
+            } else {
+                ttsErrStr += " | fb: " + fbErr;
+            }
+        }
+        doc["ttsModel"] = activeTts;
+        doc["ttsHttp"] = ttsHttp;
+        doc["ttsMs"] = ttsMs;
+        doc["ttsBytes"] = static_cast<unsigned long>(ttsBytes);
+        if (ttsErrStr.length() > 0) doc["ttsErr"] = ttsErrStr;
+    }
+
+    if (allModels.length() > 0) doc["models"] = allModels;
+    serializeJson(doc, reportJsonOut);
+    return chatOk;
+}
+
 #else
 
 void aiInit(const DeviceConfig&) {}
@@ -1100,5 +1627,9 @@ bool aiCopyState(AiState& out) {
 }
 AiStatus aiGetStatus() { return AiStatus::IDLE; }
 uint8_t aiGetAudioLevel() { return 0; }
+bool aiRunSelfTest(String& reportJsonOut, const char*, uint32_t, const char*, bool) {
+    reportJsonOut = "{\"ok\":false,\"error\":\"unsupported\"}";
+    return false;
+}
 
 #endif

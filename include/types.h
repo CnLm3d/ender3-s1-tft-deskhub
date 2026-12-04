@@ -136,7 +136,7 @@ struct AiState {
     uint8_t provider;
     uint8_t level;
     uint32_t recMs;
-    char statusMsg[64];
+    char statusMsg[128];
     char question[192];
     char answer[768];
     uint32_t updatedAtMs;

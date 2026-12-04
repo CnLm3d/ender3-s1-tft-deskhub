@@ -643,6 +643,12 @@ void handleState() {
     doc["aiVoi"] = g_cfgPtr->aiVoice;
     doc["aiSys"] = g_cfgPtr->aiSystem;
     doc["aiTts"] = g_cfgPtr->aiTtsEnabled;
+    AiState aiSt{};
+    aiCopyState(aiSt);
+    doc["aiSt"] = static_cast<uint8_t>(aiSt.status);
+    doc["aiMsg"] = aiSt.statusMsg;
+    doc["aiQ"] = aiSt.question;
+    doc["aiA"] = aiSt.answer;
 #endif
     doc["page"] = static_cast<uint8_t>(g_activePage);
     doc["light"] = g_cfgPtr->lightTheme;
@@ -1087,6 +1093,17 @@ void webUiStart(DeviceConfig& cfg) {
             saveConfig(*g_cfgPtr);
             aiUpdateConfig(*g_cfgPtr);
             g_web.send(200, "text/plain", "OK");
+        });
+        g_web.on("/api/aitest", HTTP_GET, []() {
+            String out;
+            String m = g_web.hasArg("m") ? g_web.arg("m") : "";
+            uint32_t to = g_web.hasArg("to")
+                              ? static_cast<uint32_t>(constrain(g_web.arg("to").toInt(), 5000, 45000))
+                              : 25000U;
+            String tl = g_web.hasArg("tl") ? g_web.arg("tl") : "none";
+            const bool tts = g_web.hasArg("tts") && (g_web.arg("tts").toInt() != 0);
+            const bool ok = aiRunSelfTest(out, m.length() ? m.c_str() : nullptr, to, tl.c_str(), tts);
+            g_web.send(ok ? 200 : 500, "application/json", out);
         });
 #endif
 #if HAS_WIFI_OTA
