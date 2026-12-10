@@ -2,6 +2,7 @@
 #include "audio_radio.h"
 #include "battery.h"
 #include "config.h"
+#include "ext_buttons.h"
 #include "led_strip.h"
 #include "light_sensor.h"
 #include "net_services.h"
@@ -78,6 +79,17 @@ int8_t g_snoozeIdx = -1;
 uint32_t g_snoozeUntilMs = 0;
 uint32_t g_lastRingFlashMs = 0;
 bool g_ringInvert = false;
+uint32_t g_alarmStartMs = 0;
+uint8_t g_alarmSavedVol = 70;
+uint8_t g_alarmLastRampVol = 0;
+
+// Hourly chime & deferred volume save state
+int g_lastHourlyKey = -1;
+bool g_hourlyResumeRadio = false;
+uint8_t g_hourlyRadioIdx = 0;
+uint32_t g_lastSeenAiJobMs = 0;
+uint32_t g_volSaveAtMs = 0;
+bool g_volSavePending = false;
 
 // Night mode wake override (touch wakes for 2 minutes)
 uint32_t g_nightWakeUntilMs = 0;
@@ -85,17 +97,27 @@ uint32_t g_nightWakeUntilMs = 0;
 #ifdef DISPLAY_TJC_480X272
 uint8_t g_tjcMenuIdx = 0;
 uint8_t g_tjcSettingsIdx = 0;
+bool g_tjcBriEditMode = false;
 uint8_t g_tjcAlarmSelIdx = 0;
 uint8_t g_tjcAlarmEditField = 0;
 uint8_t g_tjcRadioSelIdx = 0;
 bool g_tjcRadioVolMode = false;
 bool g_tjcPageControlActive = false;
 uint8_t g_tjcUpdFocusBtn = 1;
+uint32_t g_volBannerClearAtMs = 0;
 AiState g_ai{};
 uint32_t g_lastAiUpdatedMs = 0;
 int16_t g_aiScrollLine = 0;
 uint32_t g_aiPttPressStartMs = 0;
 bool g_aiPttRecording = false;
+bool g_extPttRecording = false;
+bool g_globalPttActive = false;
+PageId g_globalPttReturnPage = PageId::CLOCK;
+bool g_globalPttResumeRadio = false;
+uint8_t g_globalPttRadioIdx = 0;
+bool g_globalPttActionChangedPage = false;
+bool g_globalPttActionChangedRadio = false;
+uint32_t g_globalPttReturnAtMs = 0;
 #endif
 
 void showSplash(const char* subText) {
@@ -161,12 +183,15 @@ void enterPage(PageId nextPage) {
 #ifdef DISPLAY_TJC_480X272
     if (g_page == PageId::AI_CHAT && nextPage != PageId::AI_CHAT) {
         encoderSetPttMode(false);
-        if (g_aiPttRecording || aiGetStatus() == AiStatus::RECORDING) {
+        if (g_aiPttRecording || g_extPttRecording || aiGetStatus() == AiStatus::RECORDING) {
             aiStopRecording(false);
         }
         g_aiPttRecording = false;
+        g_extPttRecording = false;
         g_aiPttPressStartMs = 0;
     }
+    g_tjcBriEditMode = false;
+    g_volBannerClearAtMs = 0;
 #endif
     g_page = nextPage;
     g_alarmEditIdx = -1;
@@ -238,18 +263,162 @@ void stopBuzzer() {
     }
 }
 
+void adjustVolumeBySteps(int8_t steps, uint32_t now) {
+    if (steps == 0) return;
+    const int vol = constrain(static_cast<int>(g_cfg.volume) + static_cast<int>(steps) * 5, 0, 100);
+    g_cfg.volume = static_cast<uint8_t>(vol);
+    g_radio.volume = g_cfg.volume;
+    radioSetVolume(g_cfg.volume);
+    g_volSavePending = true;
+    g_volSaveAtMs = now + 2000UL;
+#ifdef DISPLAY_TJC_480X272
+    if (g_page == PageId::MUSIC) {
+        uiTjcMusicDrawVolume(g_cfg.volume, g_tjcRadioVolMode);
+    } else if (g_ringingIdx < 0 && !g_updatePromptOpen) {
+        uiTjcDrawVolumeBanner(g_cfg.volume);
+        g_volBannerClearAtMs = now + 1500UL;
+    }
+#else
+    if (g_page == PageId::MUSIC) g_dirty = true;
+#endif
+}
+
+void triggerMorningBriefing(bool switchToAiPage) {
+#ifdef ESP_MUSE_PROTO
+    struct tm ti{};
+    const bool hasTime = getLocalTime(&ti, 2);
+
+    String prompt = "Kullanici az once alarmi kapatti (veya gunluk brifing istedi). Canli cihaz verilerini kullanarak samimi ve enerjik bir Turkce karsilama + gunluk brifing hazirla:\n";
+    String fallback;
+
+    if (hasTime) {
+        char tline[64];
+        const char* greet = (ti.tm_hour < 11) ? "Günaydın!" : ((ti.tm_hour < 18) ? "İyi günler!" : "İyi akşamlar!");
+        snprintf(tline, sizeof(tline), "%s Saat %02d:%02d, %s.", greet, ti.tm_hour, ti.tm_min, g_cfg.city);
+        prompt += String("Saat/Sehir: ") + tline + "\n";
+        fallback += String(tline) + " ";
+    } else {
+        fallback += String("Merhaba! ") + g_cfg.city + " için günlük brifing: ";
+    }
+
+    if (g_wx.valid) {
+        char wline[96];
+        snprintf(wline, sizeof(wline), "Hava %.0f derece (en yüksek %.0f, en düşük %.0f derece, nem %%%d).",
+                 g_wx.tempC, g_wx.daily[0].tempMax, g_wx.daily[0].tempMin, g_wx.humidity);
+        prompt += String("Hava: ") + wline + "\n";
+        fallback += String(wline) + " ";
+    }
+
+    if (g_mk.valid) {
+        char mline[96];
+        snprintf(mline, sizeof(mline), "Dolar %.2f, Euro %.2f lira, Gram Altın %.0f lira.",
+                 g_mk.usdTry, g_mk.eurTry, g_mk.gramAltinTry);
+        prompt += String("Piyasa: ") + mline + "\n";
+        fallback += String(mline) + " ";
+    }
+
+    if (g_news.valid && g_news.count > 0) {
+        prompt += "Haber basliklari: ";
+        const uint8_t lim = min<uint8_t>(3, g_news.count);
+        for (uint8_t i = 0; i < lim; ++i) {
+            if (i > 0) prompt += " | ";
+            prompt += g_news.items[i].title;
+        }
+        prompt += "\n";
+        fallback += "Gündemden başlıklar: ";
+        fallback += g_news.items[0].title;
+        fallback += ".";
+    }
+
+#ifdef DISPLAY_TJC_480X272
+    if (switchToAiPage && g_page != PageId::AI_CHAT) {
+        enterPage(PageId::AI_CHAT);
+    }
+#endif
+    aiTriggerBriefing(prompt.c_str(), fallback.c_str(), 70);
+#else
+    (void)switchToAiPage;
+#endif
+}
+
+void buildAlarmSoundSub(const AlarmItem& a, uint8_t volPct, char* out, size_t outSz) {
+    if (a.soundMode == 1 && g_cfg.radioStationCount > 0) {
+        const char* nm = g_cfg.radioStations[a.radioStationIdx % g_cfg.radioStationCount].name;
+        snprintf(out, outSz, "Radyo: %.18s (%%%u)", nm, static_cast<unsigned>(volPct));
+    } else {
+        snprintf(out, outSz, "Ses: Zil (%%%u)", static_cast<unsigned>(volPct));
+    }
+}
+
+void startRingingAlarm(int8_t idx, uint32_t now) {
+    if (idx < 0 || idx >= 3) return;
+    g_ringingIdx = idx;
+    webUiSetRinging(idx);
+    g_alarmStartMs = now;
+    g_alarmSavedVol = g_cfg.volume;
+    g_ringInvert = false;
+    g_lastRingFlashMs = now;
+    g_lastChimeMs = 0;
+
+    const AlarmItem& a = g_cfg.alarms[idx];
+    const uint8_t startVol = a.fadeIn ? 20 : g_cfg.volume;
+    g_alarmLastRampVol = startVol;
+    radioSetVolume(startVol);
+
+    if (a.soundMode == 1 && g_cfg.radioStationCount > 0) {
+        const uint8_t stIdx = a.radioStationIdx % g_cfg.radioStationCount;
+        radioPlay(stIdx);
+    } else {
+        radioStop();
+    }
+
+#ifdef DISPLAY_TJC_480X272
+    char sub[48];
+    buildAlarmSoundSub(a, startVol, sub, sizeof(sub));
+    uiTjcAlarmRingingDraw(a, false, true, sub);
+#else
+    uiAlarmRingingDraw(tft, a, false);
+#endif
+}
+
+void stopRingingAlarm(bool snooze, uint32_t now) {
+    if (g_ringingIdx < 0) return;
+    const int8_t idx = g_ringingIdx;
+    const AlarmItem a = g_cfg.alarms[idx];
+    stopBuzzer();
+    radioStop();
+    radioSetVolume(g_alarmSavedVol);
+    g_ringingIdx = -1;
+    webUiSetRinging(-1);
+
+    if (snooze) {
+        g_snoozeIdx = idx;
+        g_snoozeUntilMs = now + 5UL * 60UL * 1000UL;
+        enterPage(g_page);
+    } else {
+#ifdef ESP_MUSE_PROTO
+        if (a.briefingOnStop) {
+            triggerMorningBriefing(true);
+            return;
+        }
+#endif
+        enterPage(g_page);
+    }
+}
+
+bool hourInWindow(uint8_t h, uint8_t s, uint8_t e) {
+    h %= 24;
+    s %= 24;
+    e %= 24;
+    if (s == e) return true;
+    return (s < e) ? (h >= s && h <= e) : (h >= s || h <= e);
+}
+
 void checkAlarmsAndNight(uint32_t now) {
     if (g_snoozeIdx >= 0 && now >= g_snoozeUntilMs) {
-        radioStop();
-        g_ringingIdx = g_snoozeIdx;
+        const int8_t idx = g_snoozeIdx;
         g_snoozeIdx = -1;
-        g_ringInvert = false;
-        g_lastRingFlashMs = now;
-#ifdef DISPLAY_TJC_480X272
-        uiTjcAlarmRingingDraw(g_cfg.alarms[g_ringingIdx], false, true);
-#else
-        uiAlarmRingingDraw(tft, g_cfg.alarms[g_ringingIdx], false);
-#endif
+        startRingingAlarm(idx, now);
         return;
     }
 
@@ -263,19 +432,27 @@ void checkAlarmsAndNight(uint32_t now) {
             const AlarmItem& a = g_cfg.alarms[i];
             if (a.enabled && a.hour == ti.tm_hour && a.minute == ti.tm_min &&
                 alarmMatchesDay(a.repeatMode, ti.tm_wday)) {
-                radioStop();
-                g_ringingIdx = i;
-                g_ringInvert = false;
-                g_lastRingFlashMs = now;
-#ifdef DISPLAY_TJC_480X272
-                uiTjcAlarmRingingDraw(a, false, true);
-#else
-                uiAlarmRingingDraw(tft, a, false);
-#endif
+                startRingingAlarm(i, now);
                 return;
             }
         }
     }
+
+#ifdef ESP_MUSE_PROTO
+    const int curHourKey = ti.tm_yday * 24 + ti.tm_hour;
+    if (g_lastHourlyKey < 0) {
+        g_lastHourlyKey = curHourKey;
+    } else if (curHourKey != g_lastHourlyKey) {
+        g_lastHourlyKey = curHourKey;
+        if (g_cfg.hourlyChimeEnabled && ti.tm_min == 0 && ti.tm_sec <= 20 &&
+            hourInWindow(static_cast<uint8_t>(ti.tm_hour), g_cfg.hourlyStartHour, g_cfg.hourlyEndHour) &&
+            g_ringingIdx < 0 && aiGetStatus() == AiStatus::IDLE) {
+            g_hourlyResumeRadio = radioIsPlaying();
+            g_hourlyRadioIdx = g_cfg.radioActiveIdx;
+            aiTriggerHourly(static_cast<uint8_t>(ti.tm_hour), static_cast<uint8_t>(ti.tm_min));
+        }
+    }
+#endif
 
     // Auto Night Mode check (scheduled hours and/or sustained LDR darkness)
     if (g_ringingIdx < 0 && now >= g_nightWakeUntilMs) {
@@ -350,15 +527,9 @@ void handleEncoderEvent(const EncoderEvent& ev, uint32_t now) {
     // 1) Ringing alarm has highest priority
     if (g_ringingIdx >= 0) {
         if (ev.type == EncoderEventType::CLICK) {
-            stopBuzzer();
-            g_ringingIdx = -1;
-            enterPage(g_page);
+            stopRingingAlarm(false, now);
         } else if (ev.type == EncoderEventType::LONG_PRESS || ev.type == EncoderEventType::DOUBLE_CLICK) {
-            stopBuzzer();
-            g_snoozeIdx = g_ringingIdx;
-            g_snoozeUntilMs = now + 5UL * 60UL * 1000UL;
-            g_ringingIdx = -1;
-            enterPage(g_page);
+            stopRingingAlarm(true, now);
         }
         return;
     }
@@ -397,9 +568,22 @@ void handleEncoderEvent(const EncoderEvent& ev, uint32_t now) {
 
     // 4) Settings page
     if (g_page == PageId::SETTINGS) {
+        if (g_tjcBriEditMode) {
+            if (delta != 0) {
+                const int b = constrain(static_cast<int>(g_cfg.screenBrightness) + delta * 10, 10, 100);
+                g_cfg.screenBrightness = static_cast<uint8_t>(b);
+                ldrTick(now, g_cfg, false);
+                g_dirty = true;
+            } else if (ev.type == EncoderEventType::CLICK || ev.type == EncoderEventType::PRESS_CCW || ev.type == EncoderEventType::DOUBLE_CLICK) {
+                g_tjcBriEditMode = false;
+                saveConfig(g_cfg);
+                g_dirty = true;
+            }
+            return;
+        }
         if (delta != 0) {
-            int next = (static_cast<int>(g_tjcSettingsIdx) + delta) % 7;
-            if (next < 0) next += 7;
+            int next = (static_cast<int>(g_tjcSettingsIdx) + delta) % 8;
+            if (next < 0) next += 8;
             g_tjcSettingsIdx = static_cast<uint8_t>(next);
             g_dirty = true;
         } else if (ev.type == EncoderEventType::CLICK) {
@@ -409,26 +593,29 @@ void handleEncoderEvent(const EncoderEvent& ev, uint32_t now) {
                     runSetupPortal(g_cfg);
                     break;
                 case 1:
+                    g_tjcBriEditMode = true;
+                    g_dirty = true;
+                    break;
+                case 2:
+                    g_cfg.hourlyChimeEnabled = !g_cfg.hourlyChimeEnabled;
+                    saveConfig(g_cfg);
+                    g_dirty = true;
+                    break;
+                case 3:
                     g_cfg.lightTheme = !g_cfg.lightTheme;
                     uiSetLightTheme(g_cfg.lightTheme);
                     saveConfig(g_cfg);
                     g_dirty = true;
                     break;
-                case 2:
+                case 4:
                     g_cfg.autoCycle = !g_cfg.autoCycle;
                     saveConfig(g_cfg);
                     g_dirty = true;
                     break;
-                case 3:
-                    g_cfg.rotation = (g_cfg.rotation == 3) ? 1 : 3;
-                    tjcSetRotation(g_cfg.rotation);
-                    saveConfig(g_cfg);
-                    g_dirty = true;
-                    break;
-                case 4:
+                case 5:
                     enterPage(PageId::NIGHT);
                     break;
-                case 5:
+                case 6:
                     if (g_upd.available) {
                         g_tjcUpdFocusBtn = 1;
                         g_updatePromptOpen = true;
@@ -546,12 +733,25 @@ void handleEncoderEvent(const EncoderEvent& ev, uint32_t now) {
                 int r = (static_cast<int>(a.repeatMode) + delta) % 3;
                 if (r < 0) r += 3;
                 a.repeatMode = static_cast<uint8_t>(r);
+            } else if (g_tjcAlarmEditField == 3) {
+                const int optCount = 1 + static_cast<int>(g_cfg.radioStationCount);
+                int curOpt = (a.soundMode == 1 && g_cfg.radioStationCount > 0)
+                                 ? (1 + (a.radioStationIdx % g_cfg.radioStationCount))
+                                 : 0;
+                int nextOpt = (curOpt + delta) % optCount;
+                if (nextOpt < 0) nextOpt += optCount;
+                if (nextOpt == 0) {
+                    a.soundMode = 0;
+                } else {
+                    a.soundMode = 1;
+                    a.radioStationIdx = static_cast<uint8_t>(nextOpt - 1);
+                }
             } else {
-                g_tjcAlarmEditField = (delta > 0) ? 0 : 2;
+                g_tjcAlarmEditField = (delta > 0) ? 0 : 3;
             }
             g_dirty = true;
         } else if (ev.type == EncoderEventType::CLICK) {
-            if (g_tjcAlarmEditField < 3) {
+            if (g_tjcAlarmEditField < 4) {
                 ++g_tjcAlarmEditField;
                 g_dirty = true;
             } else {
@@ -726,15 +926,9 @@ void handleTouchEvent(const TouchEvent& ev, uint32_t now) {
     if (g_ringingIdx >= 0) {
         if (ev.type == TouchEventType::TAP || ev.type == TouchEventType::DRAG_END) {
             if (RECT_RING_STOP.contains(ev.x, ev.y)) {
-                stopBuzzer();
-                g_ringingIdx = -1;
-                enterPage(g_page);
+                stopRingingAlarm(false, now);
             } else if (RECT_RING_SNOOZE.contains(ev.x, ev.y)) {
-                stopBuzzer();
-                g_snoozeIdx = g_ringingIdx;
-                g_snoozeUntilMs = now + 5UL * 60UL * 1000UL;
-                g_ringingIdx = -1;
-                enterPage(g_page);
+                stopRingingAlarm(true, now);
             }
         }
         return;
@@ -1076,14 +1270,39 @@ void handleWebAction(const WebAction& act) {
     } else if (act.type == WebActionType::CONFIG_UPDATED) {
         uiSetLightTheme(g_cfg.lightTheme);
         batterySetEnabled(g_cfg.batteryEnabled);
+        extButtonsApplyConfig(g_cfg);
+        ldrTick(millis(), g_cfg, g_page == PageId::NIGHT);
         g_dirty = true;
         if (g_page == PageId::CLOCK || g_page == PageId::MENU || g_page == PageId::SETTINGS) {
             enterPage(g_page);
         }
     } else if (act.type == WebActionType::RADIO_UPDATED) {
+        aiUpdateContext(g_cfg);
         if (g_page == PageId::MUSIC) g_dirty = true;
     } else if (act.type == WebActionType::LED_UPDATED) {
         ledUpdateConfig(g_cfg);
+        extButtonsApplyConfig(g_cfg);
+    } else if (act.type == WebActionType::BRIGHTNESS_UPDATED) {
+        ldrTick(millis(), g_cfg, g_page == PageId::NIGHT);
+        if (g_page == PageId::SETTINGS) g_dirty = true;
+    } else if (act.type == WebActionType::BUTTONS_UPDATED) {
+        extButtonsApplyConfig(g_cfg);
+    } else if (act.type == WebActionType::TRIGGER_BRIEFING) {
+        if (g_ringingIdx < 0) triggerMorningBriefing(true);
+    } else if (act.type == WebActionType::TRIGGER_HOURLY_TEST) {
+#ifdef ESP_MUSE_PROTO
+        if (g_ringingIdx < 0 && aiGetStatus() == AiStatus::IDLE) {
+            struct tm ti{};
+            getLocalTime(&ti, 2);
+            g_hourlyResumeRadio = radioIsPlaying();
+            g_hourlyRadioIdx = g_cfg.radioActiveIdx;
+            aiTriggerHourly(static_cast<uint8_t>(ti.tm_hour), static_cast<uint8_t>(ti.tm_min));
+        }
+#endif
+    } else if (act.type == WebActionType::STOP_ALARM) {
+        stopRingingAlarm(false, millis());
+    } else if (act.type == WebActionType::SNOOZE_ALARM) {
+        stopRingingAlarm(true, millis());
     } else if (act.type == WebActionType::REFRESH_ALL) {
         netRequestTimeSync();
         netRequestWeatherRefresh();
@@ -1103,6 +1322,163 @@ void handleWebAction(const WebAction& act) {
         runSetupPortal(tft, g_cfg);
 #endif
     }
+}
+void handleAiDeviceAction(const AiDeviceAction& act, uint32_t now) {
+#ifdef ESP_MUSE_PROTO
+    if (!act.valid || !act.cmd[0]) return;
+    String cmd(act.cmd);
+    cmd.toLowerCase();
+    String arg1(act.arg1);
+    arg1.trim();
+    String argLow = arg1;
+    argLow.toLowerCase();
+
+    if (cmd == "page") {
+        PageId target = PageId::CLOCK;
+        if (argLow == "weather" || argLow == "hava") target = PageId::WEATHER;
+        else if (argLow == "market" || argLow == "piyasa" || argLow == "altin" || argLow == "doviz") target = PageId::MARKET;
+        else if (argLow == "world" || argLow == "dunya") target = PageId::WORLD;
+        else if (argLow == "alarm") target = PageId::ALARM;
+        else if (argLow == "news" || argLow == "haber") target = PageId::NEWS;
+        else if (argLow == "music" || argLow == "radio" || argLow == "radyo") target = PageId::MUSIC;
+        else if (argLow == "settings" || argLow == "ayar" || argLow == "ayarlar") target = PageId::SETTINGS;
+        else if (argLow == "night" || argLow == "gece") target = PageId::NIGHT;
+        else if (argLow == "menu") target = PageId::MENU;
+        else if (argLow == "ai") target = PageId::AI_CHAT;
+        enterPage(target);
+#ifdef DISPLAY_TJC_480X272
+        g_globalPttActionChangedPage = true;
+#endif
+    } else if (cmd == "radio_play") {
+        if (g_cfg.radioStationCount > 0) {
+            int matchIdx = -1;
+            if (argLow.length() > 0) {
+                for (uint8_t i = 0; i < g_cfg.radioStationCount; ++i) {
+                    String stName(g_cfg.radioStations[i].name);
+                    stName.toLowerCase();
+                    if (stName.indexOf(argLow) >= 0) {
+                        matchIdx = i;
+                        break;
+                    }
+                }
+            }
+            const uint8_t idx = (matchIdx >= 0)
+                                    ? static_cast<uint8_t>(matchIdx)
+                                    : static_cast<uint8_t>(constrain(act.num1, 0, static_cast<int>(g_cfg.radioStationCount) - 1));
+            g_cfg.radioActiveIdx = idx;
+            saveRadioStations(g_cfg);
+            radioPlay(idx);
+#ifdef DISPLAY_TJC_480X272
+            g_tjcRadioSelIdx = idx;
+            g_globalPttActionChangedRadio = true;
+#endif
+            if (g_page == PageId::MUSIC) g_dirty = true;
+        }
+    } else if (cmd == "radio_stop") {
+        radioStop();
+#ifdef DISPLAY_TJC_480X272
+        g_globalPttActionChangedRadio = true;
+#endif
+        if (g_page == PageId::MUSIC) g_dirty = true;
+    } else if (cmd == "radio_next" || cmd == "radio_prev") {
+        if (g_cfg.radioStationCount > 0) {
+            const int dir = (cmd == "radio_next") ? 1 : -1;
+            int idx = (static_cast<int>(g_cfg.radioActiveIdx) + dir) % static_cast<int>(g_cfg.radioStationCount);
+            if (idx < 0) idx += g_cfg.radioStationCount;
+            g_cfg.radioActiveIdx = static_cast<uint8_t>(idx);
+            saveRadioStations(g_cfg);
+            radioPlay(g_cfg.radioActiveIdx);
+#ifdef DISPLAY_TJC_480X272
+            g_tjcRadioSelIdx = g_cfg.radioActiveIdx;
+            g_globalPttActionChangedRadio = true;
+#endif
+            if (g_page == PageId::MUSIC) g_dirty = true;
+        }
+    } else if (cmd == "volume") {
+        int newVol = g_cfg.volume;
+        if (argLow == "up" || argLow == "artir") newVol += 15;
+        else if (argLow == "down" || argLow == "azalt" || argLow == "kis") newVol -= 15;
+        else newVol = act.num1;
+        g_cfg.volume = static_cast<uint8_t>(constrain(newVol, 0, 100));
+        g_radio.volume = g_cfg.volume;
+        radioSetVolume(g_cfg.volume);
+        saveConfig(g_cfg);
+    } else if (cmd == "brightness") {
+        g_cfg.screenBrightness = static_cast<uint8_t>(constrain(act.num1, 10, 100));
+        saveConfig(g_cfg);
+        ldrTick(now, g_cfg, g_page == PageId::NIGHT);
+        if (g_page == PageId::SETTINGS) g_dirty = true;
+    } else if (cmd == "led_mode") {
+        if (argLow == "off" || argLow == "kapat") {
+            g_cfg.ledEnabled = false;
+        } else {
+            g_cfg.ledEnabled = true;
+            if (argLow == "auto") g_cfg.ledMode = static_cast<uint8_t>(LedMode::AUTO);
+            else if (argLow == "solid" || argLow == "sabit") g_cfg.ledMode = static_cast<uint8_t>(LedMode::SOLID);
+            else if (argLow == "breathe" || argLow == "nefes") g_cfg.ledMode = static_cast<uint8_t>(LedMode::BREATHE);
+            else if (argLow == "rainbow" || argLow == "gokkusagi") g_cfg.ledMode = static_cast<uint8_t>(LedMode::RAINBOW);
+            else if (argLow == "fire" || argLow == "ates") g_cfg.ledMode = static_cast<uint8_t>(LedMode::FIRE_2012);
+            else if (argLow == "aurora" || argLow == "kuzey") g_cfg.ledMode = static_cast<uint8_t>(LedMode::AURORA);
+            else if (argLow == "vu") g_cfg.ledMode = static_cast<uint8_t>(LedMode::RADIO_VU);
+        }
+        saveConfig(g_cfg);
+        ledUpdateConfig(g_cfg);
+    } else if (cmd == "led_color") {
+        if (argLow.startsWith("#") && argLow.length() == 7) {
+            g_cfg.ledColor = static_cast<uint32_t>(strtoul(argLow.c_str() + 1, nullptr, 16)) & 0xFFFFFFUL;
+            g_cfg.ledEnabled = true;
+            if (g_cfg.ledMode == static_cast<uint8_t>(LedMode::AUTO) ||
+                g_cfg.ledMode == static_cast<uint8_t>(LedMode::OFF)) {
+                g_cfg.ledMode = static_cast<uint8_t>(LedMode::SOLID);
+            }
+            saveConfig(g_cfg);
+            ledUpdateConfig(g_cfg);
+        }
+    } else if (cmd == "led_bri") {
+        g_cfg.ledBrightness = static_cast<uint8_t>(constrain(act.num1, 10, 80));
+        saveConfig(g_cfg);
+        ledUpdateConfig(g_cfg);
+    } else if (cmd == "alarm_set") {
+        const uint8_t slot = static_cast<uint8_t>(constrain(atoi(arg1.c_str()), 0, 2));
+        g_cfg.alarms[slot].hour = static_cast<uint8_t>(constrain(act.num1, 0, 23));
+        g_cfg.alarms[slot].minute = static_cast<uint8_t>(constrain(act.num2, 0, 59));
+        g_cfg.alarms[slot].enabled = (act.flag != 0);
+        saveConfig(g_cfg);
+        if (g_page == PageId::ALARM) g_dirty = true;
+    } else if (cmd == "theme") {
+        uint8_t th = g_cfg.clockTheme;
+        if (argLow == "flip" || argLow == "yaprak") th = 0;
+        else if (argLow == "nixie") th = 1;
+        else if (argLow == "digital" || argLow == "dijital") th = 2;
+        else if (argLow == "mario") th = 5;
+        else if (argLow == "tetris") th = 6;
+        g_cfg.clockTheme = normalizeTjcTheme(th);
+        saveConfig(g_cfg);
+        if (g_page == PageId::CLOCK) enterPage(PageId::CLOCK);
+    } else if (cmd == "news_topic") {
+        uint8_t tp = g_cfg.newsTopic;
+        if (argLow == "gundem") tp = 0;
+        else if (argLow == "teknoloji") tp = 1;
+        else if (argLow == "ekonomi") tp = 2;
+        else if (argLow == "bilim") tp = 3;
+        else if (argLow == "spor") tp = 4;
+        g_cfg.newsTopic = tp;
+        saveConfig(g_cfg);
+        netRequestNewsRefresh(g_cfg.newsTopic);
+    } else if (cmd == "briefing") {
+        triggerMorningBriefing(true);
+#ifdef DISPLAY_TJC_480X272
+        g_globalPttActionChangedPage = true;
+#endif
+    } else if (cmd == "hourly") {
+        g_cfg.hourlyChimeEnabled = (act.flag != 0);
+        saveConfig(g_cfg);
+        if (g_page == PageId::SETTINGS) g_dirty = true;
+    }
+#else
+    (void)act;
+    (void)now;
+#endif
 }
 } // namespace
 
@@ -1127,6 +1503,7 @@ void setup() {
                   static_cast<unsigned>(g_cfg.buzzerPin));
     tjcInit(g_cfg.rotation);
     encoderInit();
+    extButtonsApplyConfig(g_cfg);
 
     if (needsSetup(g_cfg)) {
         runSetupPortal(g_cfg);
@@ -1187,7 +1564,7 @@ static void tjcRedrawActivePage(bool fetching) {
         case PageId::NEWS:     uiTjcNewsDraw(g_news, g_newsIdx, g_tjcPageControlActive, fetching); break;
         case PageId::MUSIC:    uiTjcMusicDraw(g_cfg, g_radio, g_tjcRadioSelIdx, g_tjcRadioVolMode, g_tjcPageControlActive, fetching); break;
         case PageId::MENU:     uiTjcMenuDraw(g_cfg, g_tjcMenuIdx, g_upd.available); break;
-        case PageId::SETTINGS: uiTjcSettingsDraw(g_cfg, g_upd, g_tjcSettingsIdx); break;
+        case PageId::SETTINGS: uiTjcSettingsDraw(g_cfg, g_upd, g_tjcSettingsIdx, g_tjcBriEditMode); break;
         case PageId::NIGHT:    uiTjcNightDraw(g_cfg, g_wx); break;
         case PageId::AI_CHAT:  uiTjcAiDraw(g_cfg, g_ai, g_aiScrollLine); break;
         default: break;
@@ -1207,8 +1584,14 @@ void loop() {
     handleWebAction(webUiPollAction());
 
 #ifdef DISPLAY_TJC_480X272
-    handleEncoderEvent(encoderPoll(), now);
-    if (g_page == PageId::AI_CHAT) {
+    {
+        const EncoderEvent ev = encoderPoll();
+        if (ev.type != EncoderEventType::NONE) {
+            g_volBannerClearAtMs = 0;
+        }
+        handleEncoderEvent(ev, now);
+    }
+    if (g_page == PageId::AI_CHAT && !g_extPttRecording) {
         const bool down = encoderIsButtonStableDown();
         if (down) {
             if (g_aiPttPressStartMs == 0) {
@@ -1227,7 +1610,46 @@ void loop() {
             g_aiPttPressStartMs = 0;
         }
     }
-    if (encoderPollBootPortal(now)) {
+#ifdef ESP_MUSE_PROTO
+    {
+        const ExtButtonEvents eb = extButtonsPoll(now);
+        if (eb.volSteps != 0) {
+            adjustVolumeBySteps(eb.volSteps, now);
+        }
+        if (eb.pttPressedEdge && g_ringingIdx < 0 && !g_updatePromptOpen) {
+            if (g_page == PageId::NIGHT) {
+                g_nightWakeUntilMs = now + 120000UL;
+                g_page = PageId::CLOCK;
+            }
+            if (g_page != PageId::AI_CHAT) {
+                g_globalPttActive = true;
+                g_globalPttReturnPage = g_page;
+                g_globalPttResumeRadio = radioIsPlaying();
+                g_globalPttRadioIdx = g_cfg.radioActiveIdx;
+                g_globalPttActionChangedPage = false;
+                g_globalPttActionChangedRadio = false;
+                g_globalPttReturnAtMs = 0;
+                enterPage(PageId::AI_CHAT);
+            }
+            g_extPttRecording = true;
+            g_aiScrollLine = 0;
+            aiStartRecording();
+        }
+        if (eb.pttReleasedEdge && g_extPttRecording) {
+            g_extPttRecording = false;
+            aiStopRecording(true);
+        }
+    }
+#endif
+    if (g_volBannerClearAtMs != 0 && now >= g_volBannerClearAtMs) {
+        g_volBannerClearAtMs = 0;
+        if (g_page == PageId::CLOCK) {
+            uiTjcClockEnter(g_cfg, g_wx);
+        } else if (g_ringingIdx < 0) {
+            g_dirty = true;
+        }
+    }
+    if (!extButtonsUsesPin(0) && encoderPollBootPortal(now)) {
         radioStop();
         runSetupPortal(g_cfg);
     }
@@ -1237,6 +1659,51 @@ void loop() {
     }
 #else
     handleTouchEvent(touchPoll(tft), now);
+#endif
+    if (g_volSavePending && now >= g_volSaveAtMs) {
+        g_volSavePending = false;
+        saveConfig(g_cfg);
+    }
+#ifdef ESP_MUSE_PROTO
+    {
+        AiDeviceAction aiAct{};
+        if (aiPollDeviceAction(aiAct)) {
+            handleAiDeviceAction(aiAct, now);
+        }
+        uint32_t doneMs = 0;
+        const AiJobKind doneKind = aiGetLastCompletedJob(doneMs);
+        if (doneMs != 0 && doneMs != g_lastSeenAiJobMs) {
+            g_lastSeenAiJobMs = doneMs;
+#ifdef DISPLAY_TJC_480X272
+            if (doneKind == AiJobKind::PTT_VOICE && g_globalPttActive) {
+                g_globalPttReturnAtMs = now + 1500UL;
+            }
+#endif
+            if (doneKind == AiJobKind::HOURLY && g_hourlyResumeRadio) {
+                g_hourlyResumeRadio = false;
+                if (g_ringingIdx < 0) {
+                    radioPlay(g_hourlyRadioIdx);
+                }
+            }
+        }
+#ifdef DISPLAY_TJC_480X272
+        if (g_globalPttReturnAtMs != 0 && now >= g_globalPttReturnAtMs &&
+            aiGetStatus() == AiStatus::IDLE && !g_extPttRecording) {
+            g_globalPttReturnAtMs = 0;
+            const bool retPage = !g_globalPttActionChangedPage;
+            const bool resumeRad = !g_globalPttActionChangedRadio && g_globalPttResumeRadio;
+            const PageId targetPg = g_globalPttReturnPage;
+            const uint8_t targetSt = g_globalPttRadioIdx;
+            g_globalPttActive = false;
+            if (retPage && g_page == PageId::AI_CHAT) {
+                enterPage(targetPg);
+            }
+            if (resumeRad && g_ringingIdx < 0) {
+                radioPlay(targetSt);
+            }
+        }
+#endif
+    }
 #endif
     batteryTick(now);
     ldrTick(now, g_cfg, g_page == PageId::NIGHT);
@@ -1249,22 +1716,36 @@ void loop() {
     // 5x WS2812B LED status & visualizer update
     ledTick(now, g_cfg, g_page, g_ringingIdx >= 0, g_pomo, g_radio, g_wx, g_mk, g_marketFocusRow, netIsWifiConnected());
 
-    // Alarm ringing flash & PCM5102A chime / optional buzzer
+    // Alarm ringing flash & PCM5102A chime / optional buzzer + 120s fade-in
     if (g_ringingIdx >= 0) {
+        const AlarmItem& ra = g_cfg.alarms[g_ringingIdx];
+        if (ra.fadeIn) {
+            const uint8_t targetVol = static_cast<uint8_t>(20U + min<uint32_t>(80U, ((now - g_alarmStartMs) * 80UL) / 120000UL));
+            if (targetVol != g_alarmLastRampVol) {
+                g_alarmLastRampVol = targetVol;
+                radioSetVolume(targetVol);
+            }
+        }
         if ((now - g_lastRingFlashMs) >= 550) {
             g_ringInvert = !g_ringInvert;
 #ifdef DISPLAY_TJC_480X272
-            uiTjcAlarmRingingDraw(g_cfg.alarms[g_ringingIdx], g_ringInvert, false);
+            char sub[48];
+            buildAlarmSoundSub(ra, ra.fadeIn ? g_alarmLastRampVol : g_cfg.volume, sub, sizeof(sub));
+            uiTjcAlarmRingingDraw(ra, g_ringInvert, false, sub);
 #else
-            uiAlarmRingingDraw(tft, g_cfg.alarms[g_ringingIdx], g_ringInvert);
+            uiAlarmRingingDraw(tft, ra, g_ringInvert);
 #endif
             g_lastRingFlashMs = millis();
-            if (g_cfg.buzzerPin > 0 && g_ringInvert) {
-                tone(g_cfg.buzzerPin, 2200, 180);
-            }
-            if (g_cfg.buzzerPin == 0 && (now - g_lastChimeMs) >= 1800) {
-                g_lastChimeMs = now;
-                audioPlayChime();
+            const bool needChimeFallback = (ra.soundMode == 0) ||
+                                           ((now - g_alarmStartMs) >= 10000UL && !radioIsPlaying());
+            if (needChimeFallback) {
+                if (g_cfg.buzzerPin > 0 && g_ringInvert) {
+                    tone(g_cfg.buzzerPin, 2200, 180);
+                }
+                if (g_cfg.buzzerPin == 0 && (now - g_lastChimeMs) >= 1800) {
+                    g_lastChimeMs = now;
+                    audioPlayChime();
+                }
             }
         }
         delay(5);

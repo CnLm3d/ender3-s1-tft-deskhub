@@ -16,6 +16,7 @@ void radioSetVolume(uint8_t vol);
 bool radioIsPlaying();
 bool radioCopyState(RadioState& out);
 void audioPlayChime();
+void audioPlayHourlyChime();
 
 #ifdef ESP_MUSE_PROTO
 struct MicTestResult {

@@ -314,6 +314,13 @@ void loadConfig(DeviceConfig& cfg) {
 
     cfg.volume = prefs.getUChar("vol", 70);
     if (cfg.volume > 100) cfg.volume = 100;
+    cfg.screenBrightness = constrain(prefs.getUChar("scrBri", 100), 10, 100);
+    cfg.hourlyChimeEnabled = prefs.getBool("hrEn", false);
+    cfg.hourlyStartHour = prefs.getUChar("hrS", 8) % 24;
+    cfg.hourlyEndHour = prefs.getUChar("hrE", 22) % 24;
+    cfg.btnVolUpPin = prefs.getUChar("btnVU", DEFAULT_BTN_VOL_UP_PIN);
+    cfg.btnVolDownPin = prefs.getUChar("btnVD", DEFAULT_BTN_VOL_DOWN_PIN);
+    cfg.btnPttPin = prefs.getUChar("btnPtt", DEFAULT_BTN_PTT_PIN);
 
     cfg.ledEnabled = prefs.getBool("ledEn", true);
 #ifdef CYD_2432S028R
@@ -367,18 +374,26 @@ void loadConfig(DeviceConfig& cfg) {
     const char* const defLbl[3] = {"Hafta İçi", "Hafta Sonu", "Mola / İlaç"};
 
     for (int i = 0; i < 3; ++i) {
-        char kh[8], km[8], ke[8], kr[8], kl[8];
+        char kh[8], km[8], ke[8], kr[8], kl[8], ks[8], ki[8], kf[8], kb[8];
         snprintf(kh, sizeof(kh), "a%dh", i);
         snprintf(km, sizeof(km), "a%dm", i);
         snprintf(ke, sizeof(ke), "a%de", i);
         snprintf(kr, sizeof(kr), "a%dr", i);
         snprintf(kl, sizeof(kl), "a%dl", i);
+        snprintf(ks, sizeof(ks), "a%ds", i);
+        snprintf(ki, sizeof(ki), "a%di", i);
+        snprintf(kf, sizeof(kf), "a%df", i);
+        snprintf(kb, sizeof(kb), "a%db", i);
         cfg.alarms[i].hour = prefs.getUChar(kh, defH[i]) % 24;
         cfg.alarms[i].minute = prefs.getUChar(km, defM[i]) % 60;
         cfg.alarms[i].enabled = prefs.getBool(ke, defEn[i]);
         cfg.alarms[i].repeatMode = prefs.getUChar(kr, defRep[i]) % 3;
         String lbl = prefs.getString(kl, defLbl[i]);
         strlcpy(cfg.alarms[i].label, lbl.c_str(), sizeof(cfg.alarms[i].label));
+        cfg.alarms[i].soundMode = prefs.getUChar(ks, 0) % 2;
+        cfg.alarms[i].radioStationIdx = prefs.getUChar(ki, 0) % MAX_RADIO_STATIONS;
+        cfg.alarms[i].fadeIn = prefs.getBool(kf, true);
+        cfg.alarms[i].briefingOnStop = prefs.getBool(kb, true);
     }
 
     const char* const defCity[4] = {"İstanbul", "Londra", "New York", "Tokyo"};
@@ -436,6 +451,13 @@ void saveConfig(const DeviceConfig& cfg) {
     prefs.putUChar("nightE", cfg.nightEndHour);
     prefs.putUChar("buzz", cfg.buzzerPin);
     prefs.putUChar("vol", cfg.volume);
+    prefs.putUChar("scrBri", constrain(cfg.screenBrightness, 10, 100));
+    prefs.putBool("hrEn", cfg.hourlyChimeEnabled);
+    prefs.putUChar("hrS", cfg.hourlyStartHour % 24);
+    prefs.putUChar("hrE", cfg.hourlyEndHour % 24);
+    prefs.putUChar("btnVU", cfg.btnVolUpPin);
+    prefs.putUChar("btnVD", cfg.btnVolDownPin);
+    prefs.putUChar("btnPtt", cfg.btnPttPin);
     prefs.putBool("ledEn", cfg.ledEnabled);
     prefs.putUChar("ledPin", cfg.ledPin);
     prefs.putUChar("ledCnt", constrain(cfg.ledCount, 1, MAX_LED_COUNT));
@@ -451,17 +473,25 @@ void saveConfig(const DeviceConfig& cfg) {
     prefs.putString("skipVer", cfg.skippedUpdateVer);
 
     for (int i = 0; i < 3; ++i) {
-        char kh[8], km[8], ke[8], kr[8], kl[8];
+        char kh[8], km[8], ke[8], kr[8], kl[8], ks[8], ki[8], kf[8], kb[8];
         snprintf(kh, sizeof(kh), "a%dh", i);
         snprintf(km, sizeof(km), "a%dm", i);
         snprintf(ke, sizeof(ke), "a%de", i);
         snprintf(kr, sizeof(kr), "a%dr", i);
         snprintf(kl, sizeof(kl), "a%dl", i);
+        snprintf(ks, sizeof(ks), "a%ds", i);
+        snprintf(ki, sizeof(ki), "a%di", i);
+        snprintf(kf, sizeof(kf), "a%df", i);
+        snprintf(kb, sizeof(kb), "a%db", i);
         prefs.putUChar(kh, cfg.alarms[i].hour);
         prefs.putUChar(km, cfg.alarms[i].minute);
         prefs.putBool(ke, cfg.alarms[i].enabled);
         prefs.putUChar(kr, cfg.alarms[i].repeatMode);
         prefs.putString(kl, cfg.alarms[i].label);
+        prefs.putUChar(ks, cfg.alarms[i].soundMode % 2);
+        prefs.putUChar(ki, cfg.alarms[i].radioStationIdx % MAX_RADIO_STATIONS);
+        prefs.putBool(kf, cfg.alarms[i].fadeIn);
+        prefs.putBool(kb, cfg.alarms[i].briefingOnStop);
     }
 
     for (int i = 0; i < 4; ++i) {

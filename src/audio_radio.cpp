@@ -784,11 +784,51 @@ bool radioCopyState(RadioState& out) {
     return false;
 }
 
+#ifndef CYD_2432S028R
+namespace {
+void playI2sChimeNotes(const float* freqs, size_t count, int framesPerNote, float baseAmp) {
+    ensureMuxes();
+    if (g_playing) return;
+    if (!xSemaphoreTake(g_i2sMux, pdMS_TO_TICKS(150))) return;
+    if (!startI2S(44100)) {
+        xSemaphoreGive(g_i2sMux);
+        return;
+    }
+
+    int16_t buf[256];
+#ifdef ESP_MUSE_PROTO
+    const float volScale = max(0.20f, static_cast<float>(g_volPct) / 100.0f);
+    const float amp = baseAmp * volScale;
+#else
+    const float amp = baseAmp;
+#endif
+    for (size_t note = 0; note < count; ++note) {
+        const float f = freqs[note];
+        int idx = 0;
+        while (idx < framesPerNote) {
+            const int chunk = min(128, framesPerNote - idx);
+            for (int i = 0; i < chunk; ++i) {
+                const float t = static_cast<float>(idx + i) / 44100.0f;
+                const float env = 1.0f - static_cast<float>(idx + i) / static_cast<float>(framesPerNote);
+                const int16_t s = static_cast<int16_t>(sinf(2.0f * 3.1415926f * f * t) * env * amp);
+                buf[i * 2] = s;
+                buf[i * 2 + 1] = s;
+            }
+            g_i2s.write(reinterpret_cast<const uint8_t*>(buf), static_cast<size_t>(chunk) * 4);
+            idx += chunk;
+        }
+    }
+    stopI2S();
+    xSemaphoreGive(g_i2sMux);
+}
+} // namespace
+#endif
+
 void audioPlayChime() {
+#ifdef CYD_2432S028R
     ensureMuxes();
     if (g_playing) return;
     if (!xSemaphoreTake(g_i2sMux, pdMS_TO_TICKS(40))) return;
-#ifdef CYD_2432S028R
     if (!startI2S(22050)) {
         xSemaphoreGive(g_i2sMux);
         return;
@@ -816,36 +856,17 @@ void audioPlayChime() {
     stopI2S();
     xSemaphoreGive(g_i2sMux);
 #else
-    if (!startI2S(44100)) {
-        xSemaphoreGive(g_i2sMux);
-        return;
-    }
-
-    int16_t buf[256];
     const float freqs[2] = {880.0f, 1318.5f};
-    for (int note = 0; note < 2; ++note) {
-        const float f = freqs[note];
-        const int totalFrames = 4410; // 100 ms per note
-        int idx = 0;
-        while (idx < totalFrames) {
-            const int chunk = min(128, totalFrames - idx);
-            for (int i = 0; i < chunk; ++i) {
-                const float t = static_cast<float>(idx + i) / 44100.0f;
-                const float env = 1.0f - static_cast<float>(idx + i) / totalFrames;
-#ifdef ESP_MUSE_PROTO
-                const int16_t s = static_cast<int16_t>(sinf(2.0f * 3.1415926f * f * t) * env * 5000.0f);
-#else
-                const int16_t s = static_cast<int16_t>(sinf(2.0f * 3.1415926f * f * t) * env * 9000.0f);
+    playI2sChimeNotes(freqs, 2, 4410, 9500.0f);
 #endif
-                buf[i * 2] = s;
-                buf[i * 2 + 1] = s;
-            }
-            g_i2s.write(reinterpret_cast<const uint8_t*>(buf), static_cast<size_t>(chunk) * 4);
-            idx += chunk;
-        }
-    }
-    stopI2S();
-    xSemaphoreGive(g_i2sMux);
+}
+
+void audioPlayHourlyChime() {
+#ifdef CYD_2432S028R
+    audioPlayChime();
+#else
+    const float freqs[3] = {523.25f, 659.25f, 783.99f};
+    playI2sChimeNotes(freqs, 3, 5733, 8500.0f); // ~130 ms per note ascending C5-E5-G5
 #endif
 }
 

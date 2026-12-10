@@ -42,19 +42,124 @@ bool g_cfgTtsEnabled = true;
 
 String g_discoveredGeminiChat;
 String g_discoveredGeminiTts;
+String g_stationSummary;
 
 AiTurn g_history[AI_HISTORY_TURNS]{};
 uint8_t g_historyCount = 0;
 
-volatile bool g_cmdStartRec = false;
-volatile bool g_recActive   = false;
-volatile bool g_sendOnStop  = true;
-volatile bool g_cancelReq   = false;
+volatile bool g_cmdStartRec  = false;
+volatile bool g_cmdTextAsk   = false;
+volatile bool g_cmdBriefing  = false;
+volatile bool g_cmdHourly    = false;
+volatile bool g_recActive    = false;
+volatile bool g_sendOnStop   = true;
+volatile bool g_cancelReq    = false;
 volatile uint8_t g_aiAudioLevel = 0;
+
+AiDeviceAction g_pendingAction{};
+String g_pendingTextPrompt;
+String g_pendingBriefPrompt;
+String g_pendingBriefFallback;
+uint8_t g_pendingBriefVol = 70;
+uint8_t g_pendingHourlyHour = 0;
+uint8_t g_pendingHourlyMin  = 0;
+AiJobKind g_lastJob = AiJobKind::NONE;
+uint32_t g_lastJobDoneMs = 0;
 
 void ensureMuxes() {
     if (!g_aiStateMux) g_aiStateMux = xSemaphoreCreateMutex();
     if (!g_aiCfgMux) g_aiCfgMux = xSemaphoreCreateMutex();
+}
+
+void queueDeviceAction(const AiDeviceAction& act) {
+    if (!act.valid || !act.cmd[0]) return;
+    ensureMuxes();
+    if (xSemaphoreTake(g_aiStateMux, pdMS_TO_TICKS(50))) {
+        g_pendingAction = act;
+        xSemaphoreGive(g_aiStateMux);
+    }
+}
+
+void markJobCompleted(AiJobKind kind) {
+    ensureMuxes();
+    if (xSemaphoreTake(g_aiStateMux, pdMS_TO_TICKS(50))) {
+        g_lastJob = kind;
+        g_lastJobDoneMs = millis();
+        xSemaphoreGive(g_aiStateMux);
+    }
+}
+
+String buildDeviceActionInstructions(bool includeQuestionField) {
+    String stations;
+    ensureMuxes();
+    if (xSemaphoreTake(g_aiCfgMux, pdMS_TO_TICKS(40))) {
+        stations = g_stationSummary;
+        xSemaphoreGive(g_aiCfgMux);
+    }
+    String s;
+    s.reserve(520);
+    s += " Eger kullanici cihazdan bir sey isterse \"act\" doldur, normal sohbette \"act\":null birak.";
+    s += " Komutlar: ";
+    s += "page(arg1:clock|weather|market|world|alarm|news|music|settings|night|menu|ai); ";
+    s += "radio_play(num1:istasyon_no, arg1:ad); radio_stop; radio_next; radio_prev; ";
+    s += "volume(num1:0-100, veya arg1:up|down); ";
+    s += "brightness(num1:10-100); ";
+    s += "led_mode(arg1:off|on|auto|solid|breathe|rainbow|fire|aurora|vu); ";
+    s += "led_color(arg1:#RRGGBB); led_bri(num1:10-80); ";
+    s += "alarm_set(num1:saat, num2:dakika, flag:1|0, arg1:slot 0|1|2); ";
+    s += "theme(arg1:flip|nixie|digital|mario|tetris); ";
+    s += "news_topic(arg1:gundem|teknoloji|ekonomi|bilim|spor); ";
+    s += "briefing; hourly(flag:1|0). ";
+    if (stations.length() > 0) {
+        s += "Radyo istasyonlari: " + stations + ". ";
+    }
+    if (includeQuestionField) {
+        s += "YALNIZCA gecerli JSON dondur: {\"q\":\"kullanici sorusu\",\"a\":\"kisa net Turkce cevap\",\"act\":null} veya {\"q\":\"...\",\"a\":\"...\",\"act\":{\"cmd\":\"...\",\"arg1\":\"...\",\"num1\":0,\"num2\":0,\"flag\":1}}";
+    } else {
+        s += "YALNIZCA gecerli JSON dondur: {\"a\":\"kisa net Turkce cevap\",\"act\":null} veya {\"a\":\"...\",\"act\":{\"cmd\":\"...\",\"arg1\":\"...\",\"num1\":0,\"num2\":0,\"flag\":1}}";
+    }
+    return s;
+}
+
+void extractJsonActionAndReply(String rawText, String* qOut, String& aOut,
+                               AiDeviceAction& actOut, bool extractAct) {
+    actOut = AiDeviceAction{};
+    rawText.trim();
+    if (rawText.startsWith("```")) {
+        const int nl = rawText.indexOf('\n');
+        if (nl >= 0) rawText.remove(0, nl + 1);
+        const int endFence = rawText.lastIndexOf("```");
+        if (endFence >= 0) rawText.remove(endFence);
+        rawText.trim();
+    }
+
+    JsonDocument qaDoc;
+    if (!deserializeJson(qaDoc, rawText) && qaDoc.is<JsonObject>()) {
+        if (qOut) {
+            const char* q = qaDoc["q"] | "";
+            *qOut = String(q);
+            qOut->trim();
+        }
+        const char* a = qaDoc["a"] | "";
+        aOut = String(a);
+        aOut.trim();
+        if (extractAct && qaDoc["act"].is<JsonObject>()) {
+            JsonObject ao = qaDoc["act"].as<JsonObject>();
+            const char* cmd = ao["cmd"] | "";
+            if (cmd[0] != '\0') {
+                actOut.valid = true;
+                strlcpy(actOut.cmd, cmd, sizeof(actOut.cmd));
+                strlcpy(actOut.arg1, ao["arg1"] | "", sizeof(actOut.arg1));
+                actOut.num1 = static_cast<int16_t>(ao["num1"] | 0);
+                actOut.num2 = static_cast<int16_t>(ao["num2"] | 0);
+                actOut.flag = static_cast<int8_t>(ao["flag"] | 1);
+            }
+        }
+    } else {
+        if (qOut) *qOut = "";
+        aOut = rawText;
+        aOut.trim();
+    }
 }
 
 void setAiStatus(AiStatus st, const char* msg, const char* q = nullptr, const char* a = nullptr) {
@@ -542,24 +647,34 @@ bool openAiWhisper(const char* apiKey, const uint8_t* wav, size_t wavLen, String
 }
 
 bool openAiChat(const char* apiKey, const char* model, const char* sysPrompt,
-                const String& question, String& answerOut, char* errOut, size_t errSz) {
+                const String& question, String& answerOut, AiDeviceAction& actOut,
+                char* errOut, size_t errSz, bool allowActions = true) {
+    actOut = AiDeviceAction{};
     JsonDocument req;
     req["model"] = (model && model[0]) ? model : "gpt-4o-mini";
-    req["max_tokens"] = 240;
+    req["max_tokens"] = allowActions ? 512 : 320;
+    if (allowActions) {
+        req["response_format"]["type"] = "json_object";
+    }
     JsonArray msgs = req["messages"].to<JsonArray>();
 
-    if (sysPrompt && sysPrompt[0]) {
+    String sysFull;
+    if (sysPrompt && sysPrompt[0]) sysFull = sysPrompt;
+    if (allowActions) sysFull += buildDeviceActionInstructions(false);
+    if (sysFull.length() > 0) {
         JsonObject m = msgs.add<JsonObject>();
         m["role"] = "system";
-        m["content"] = sysPrompt;
+        m["content"] = sysFull;
     }
-    for (uint8_t i = 0; i < g_historyCount; ++i) {
-        JsonObject u = msgs.add<JsonObject>();
-        u["role"] = "user";
-        u["content"] = g_history[i].q;
-        JsonObject a = msgs.add<JsonObject>();
-        a["role"] = "assistant";
-        a["content"] = g_history[i].a;
+    if (allowActions) {
+        for (uint8_t i = 0; i < g_historyCount; ++i) {
+            JsonObject u = msgs.add<JsonObject>();
+            u["role"] = "user";
+            u["content"] = g_history[i].q;
+            JsonObject a = msgs.add<JsonObject>();
+            a["role"] = "assistant";
+            a["content"] = g_history[i].a;
+        }
     }
     {
         JsonObject u = msgs.add<JsonObject>();
@@ -608,8 +723,13 @@ bool openAiChat(const char* apiKey, const char* model, const char* sysPrompt,
         return false;
     }
     const char* ans = doc["choices"][0]["message"]["content"] | "";
-    answerOut = String(ans);
-    answerOut.trim();
+    String rawTxt(ans);
+    if (allowActions) {
+        extractJsonActionAndReply(rawTxt, nullptr, answerOut, actOut, true);
+    } else {
+        answerOut = rawTxt;
+        answerOut.trim();
+    }
     if (answerOut.length() == 0) {
         strlcpy(errOut, "Boş yanıt döndü", errSz);
         return false;
@@ -828,9 +948,10 @@ bool geminiDiscoverModels(const char* apiKey, String& chatModelOut, String& ttsM
 
 bool geminiAskAudioOnce(const char* apiKey, const char* useModel, const char* sysPrompt,
                         const uint8_t* wav, size_t wavLen,
-                        String& questionOut, String& answerOut,
+                        String& questionOut, String& answerOut, AiDeviceAction& actOut,
                         int& httpCodeOut, char* errOut, size_t errSz) {
     httpCodeOut = 0;
+    actOut = AiDeviceAction{};
 
     String promptText;
     if (sysPrompt && sysPrompt[0]) {
@@ -846,7 +967,7 @@ bool geminiAskAudioOnce(const char* apiKey, const char* useModel, const char* sy
             promptText += " ; ";
         }
     }
-    promptText += "Kullanıcının sesli sorusunu dinle ve YALNIZCA geçerli JSON döndür: {\"q\":\"kullanıcının sorusu\",\"a\":\"kısa net Türkçe cevap\"}";
+    promptText += buildDeviceActionInstructions(true);
 
     JsonDocument metaDoc;
     metaDoc["prompt"] = promptText;
@@ -857,9 +978,13 @@ bool geminiAskAudioOnce(const char* apiKey, const char* useModel, const char* sy
     prefix += escPrompt;
     prefix += "},{\"inline_data\":{\"mime_type\":\"audio/wav\",\"data\":\"";
 
-    static constexpr char SUFFIX[] = "\"}}]}],\"generationConfig\":{\"temperature\":0.6,\"maxOutputTokens\":768}}";
+    String suffix = "\"}}]}],\"generationConfig\":{\"temperature\":0.6,\"maxOutputTokens\":2048,\"responseMimeType\":\"application/json\"";
+    if (strstr(useModel, "lite") != nullptr) {
+        suffix += ",\"thinkingConfig\":{\"thinkingLevel\":\"minimal\"}";
+    }
+    suffix += "}}";
     const size_t b64Len = ((wavLen + 2U) / 3U) * 4U;
-    const size_t totalLen = prefix.length() + b64Len + strlen(SUFFIX);
+    const size_t totalLen = prefix.length() + b64Len + suffix.length();
 
     WiFiClientSecure cli;
     cli.setInsecure();
@@ -891,7 +1016,7 @@ bool geminiAskAudioOnce(const char* apiKey, const char* useModel, const char* sy
         writeAll(cli, reinterpret_cast<const uint8_t*>(b64Buf), enc);
         pos += chunk;
     }
-    writeAll(cli, reinterpret_cast<const uint8_t*>(SUFFIX), strlen(SUFFIX));
+    writeAll(cli, reinterpret_cast<const uint8_t*>(suffix.c_str()), suffix.length());
     cli.flush();
 
     HttpStreamReader reader;
@@ -916,28 +1041,7 @@ bool geminiAskAudioOnce(const char* apiKey, const char* useModel, const char* sy
         return false;
     }
     const char* rawTxt = doc["candidates"][0]["content"]["parts"][0]["text"] | "";
-    String txt(rawTxt);
-    txt.trim();
-    if (txt.startsWith("```")) {
-        const int nl = txt.indexOf('\n');
-        if (nl >= 0) txt.remove(0, nl + 1);
-        const int endFence = txt.lastIndexOf("```");
-        if (endFence >= 0) txt.remove(endFence);
-        txt.trim();
-    }
-
-    JsonDocument qaDoc;
-    if (!deserializeJson(qaDoc, txt)) {
-        const char* q = qaDoc["q"] | "";
-        const char* a = qaDoc["a"] | "";
-        questionOut = String(q);
-        answerOut = String(a);
-    } else {
-        questionOut = "Sesli Soru";
-        answerOut = txt;
-    }
-    questionOut.trim();
-    answerOut.trim();
+    extractJsonActionAndReply(String(rawTxt), &questionOut, answerOut, actOut, true);
     if (questionOut.length() == 0) questionOut = "Sesli Soru";
     if (answerOut.length() == 0) {
         strlcpy(errOut, "Gemini boş yanıt döndü", errSz);
@@ -948,7 +1052,8 @@ bool geminiAskAudioOnce(const char* apiKey, const char* useModel, const char* sy
 
 bool geminiAskAudio(const char* apiKey, const char* model, const char* sysPrompt,
                     const uint8_t* wav, size_t wavLen,
-                    String& questionOut, String& answerOut, char* errOut, size_t errSz) {
+                    String& questionOut, String& answerOut, AiDeviceAction& actOut,
+                    char* errOut, size_t errSz) {
     const bool hasCustomModel = (model && model[0] != '\0');
     String useModel = hasCustomModel ? String(model) : g_discoveredGeminiChat;
     if (useModel.length() == 0) {
@@ -962,7 +1067,7 @@ bool geminiAskAudio(const char* apiKey, const char* model, const char* sysPrompt
 
     int httpCode = 0;
     if (geminiAskAudioOnce(apiKey, useModel.c_str(), sysPrompt, wav, wavLen,
-                           questionOut, answerOut, httpCode, errOut, errSz)) {
+                           questionOut, answerOut, actOut, httpCode, errOut, errSz)) {
         if (!hasCustomModel) g_discoveredGeminiChat = useModel;
         return true;
     }
@@ -976,8 +1081,124 @@ bool geminiAskAudio(const char* apiKey, const char* model, const char* sysPrompt
             if (cand.length() == 0 || cand == useModel) continue;
             int candCode = 0;
             if (geminiAskAudioOnce(apiKey, cand.c_str(), sysPrompt, wav, wavLen,
-                                   questionOut, answerOut, candCode, errOut, errSz)) {
+                                   questionOut, answerOut, actOut, candCode, errOut, errSz)) {
                 g_discoveredGeminiChat = cand;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool geminiAskTextOnce(const char* apiKey, const char* useModel, const char* sysPrompt,
+                       const String& userPrompt, bool allowActions,
+                       String& answerOut, AiDeviceAction& actOut,
+                       int& httpCodeOut, char* errOut, size_t errSz) {
+    httpCodeOut = 0;
+    actOut = AiDeviceAction{};
+    String fullPrompt;
+    if (sysPrompt && sysPrompt[0]) fullPrompt += String(sysPrompt) + " ";
+    if (allowActions && g_historyCount > 0) {
+        fullPrompt += "Onceki sohbet: ";
+        for (uint8_t i = 0; i < g_historyCount; ++i) {
+            fullPrompt += "Soru: ";
+            fullPrompt += g_history[i].q;
+            fullPrompt += " | Cevap: ";
+            fullPrompt += g_history[i].a;
+            fullPrompt += " ; ";
+        }
+    }
+    if (allowActions) {
+        fullPrompt += buildDeviceActionInstructions(false);
+        fullPrompt += " Soru/Komut: ";
+    }
+    fullPrompt += userPrompt;
+
+    JsonDocument req;
+    JsonArray contents = req["contents"].to<JsonArray>();
+    JsonObject c0 = contents.add<JsonObject>();
+    c0["role"] = "user";
+    c0["parts"].to<JsonArray>().add<JsonObject>()["text"] = fullPrompt;
+    JsonObject gc = req["generationConfig"].to<JsonObject>();
+    gc["temperature"] = 0.6;
+    gc["maxOutputTokens"] = 2048;
+    if (allowActions) {
+        gc["responseMimeType"] = "application/json";
+    }
+    if (strstr(useModel, "lite") != nullptr) {
+        gc["thinkingConfig"]["thinkingLevel"] = "minimal";
+    }
+
+    String payload;
+    serializeJson(req, payload);
+
+    WiFiClientSecure cli;
+    cli.setInsecure();
+    cli.setTimeout(20000);
+    HTTPClient http;
+    http.useHTTP10(true);
+    http.setTimeout(20000);
+    const String url = String("https://generativelanguage.googleapis.com/v1beta/models/") + useModel + ":generateContent";
+    if (!http.begin(cli, url)) {
+        strlcpy(errOut, "Gemini HTTPClient hatası", errSz);
+        return false;
+    }
+    http.addHeader("x-goog-api-key", apiKey);
+    http.addHeader("Content-Type", "application/json");
+    const int code = http.POST(payload);
+    httpCodeOut = code;
+    if (code <= 0) {
+        snprintf(errOut, errSz, "Gemini ağ hatası (%d)", code);
+        http.end();
+        return false;
+    }
+    String body = http.getString();
+    http.end();
+    if (code < 200 || code >= 300) {
+        formatHttpErr(code, body.c_str(), errOut, errSz);
+        return false;
+    }
+
+    JsonDocument rdoc;
+    if (deserializeJson(rdoc, body)) {
+        strlcpy(errOut, "Gemini JSON hatası", errSz);
+        return false;
+    }
+    const char* rawTxt = rdoc["candidates"][0]["content"]["parts"][0]["text"] | "";
+    extractJsonActionAndReply(String(rawTxt), nullptr, answerOut, actOut, allowActions);
+    if (answerOut.length() == 0) {
+        strlcpy(errOut, "Gemini boş yanıt döndü", errSz);
+        return false;
+    }
+    return true;
+}
+
+bool geminiAskText(const char* apiKey, const char* model, const char* sysPrompt,
+                   const String& userPrompt, bool allowActions,
+                   String& answerOut, AiDeviceAction& actOut, char* errOut, size_t errSz) {
+    const bool hasCustomModel = (model && model[0] != '\0');
+    String useModel = hasCustomModel ? String(model) : g_discoveredGeminiChat;
+    if (useModel.length() == 0) {
+        String discChat, discTts;
+        if (geminiDiscoverModels(apiKey, discChat, discTts)) {
+            if (discChat.length() > 0) g_discoveredGeminiChat = discChat;
+            if (discTts.length() > 0) g_discoveredGeminiTts = discTts;
+        }
+        useModel = g_discoveredGeminiChat.length() > 0 ? g_discoveredGeminiChat : String("gemini-flash-lite-latest");
+    }
+
+    int code = 0;
+    if (geminiAskTextOnce(apiKey, useModel.c_str(), sysPrompt, userPrompt, allowActions, answerOut, actOut, code, errOut, errSz)) {
+        if (!hasCustomModel) g_discoveredGeminiChat = useModel;
+        return true;
+    }
+    if ((code == 404 || code <= 0) && !hasCustomModel) {
+        const String cands[] = {String("gemini-flash-lite-latest"), String("gemini-3.1-flash-lite"), String("gemini-3.5-flash-lite")};
+        for (const String& c : cands) {
+            if (c == useModel) continue;
+            int cc = 0;
+            if (geminiAskTextOnce(apiKey, c.c_str(), sysPrompt, userPrompt, allowActions, answerOut, actOut, cc, errOut, errSz)) {
+                g_discoveredGeminiChat = c;
                 return true;
             }
         }
@@ -1205,17 +1426,18 @@ void runAiConversation() {
     char errMsg[128]{};
     String question;
     String answer;
+    AiDeviceAction act{};
     bool ok = false;
 
     if (prov == 0) {
         setAiStatus(AiStatus::THINKING, "Ses yazıya çevriliyor...");
         if (openAiWhisper(apiKey, wav, wavLen, question, errMsg, sizeof(errMsg))) {
             setAiStatus(AiStatus::THINKING, "Yanıt hazırlanıyor...", question.c_str(), nullptr);
-            ok = openAiChat(apiKey, model, sysPrompt, question, answer, errMsg, sizeof(errMsg));
+            ok = openAiChat(apiKey, model, sysPrompt, question, answer, act, errMsg, sizeof(errMsg), true);
         }
     } else {
         setAiStatus(AiStatus::THINKING, "Gemini dinliyor & düşünüyor...");
-        ok = geminiAskAudio(apiKey, model, sysPrompt, wav, wavLen, question, answer, errMsg, sizeof(errMsg));
+        ok = geminiAskAudio(apiKey, model, sysPrompt, wav, wavLen, question, answer, act, errMsg, sizeof(errMsg));
     }
     free(wav);
 
@@ -1226,8 +1448,9 @@ void runAiConversation() {
 
     pushHistory(question.c_str(), answer.c_str());
 
+    const bool skipTtsForBriefing = (act.valid && strcasecmp(act.cmd, "briefing") == 0);
     char ttsWarn[64]{};
-    if (ttsEn && !g_cancelReq) {
+    if (ttsEn && !g_cancelReq && !skipTtsForBriefing) {
         setAiStatus(AiStatus::SPEAKING, "Sesli yanıtlanıyor...", question.c_str(), answer.c_str());
         if (prov == 0) {
             openAiSpeak(apiKey, voice, answer);
@@ -1239,6 +1462,154 @@ void runAiConversation() {
     setAiStatus(AiStatus::IDLE,
                 ttsWarn[0] ? ttsWarn : "Hazır • Basılı Tut & Konuş",
                 question.c_str(), answer.c_str());
+    if (act.valid) queueDeviceAction(act);
+}
+
+void copyCfgSnapshot(uint8_t& prov, char* apiKey, size_t kSz, char* model, size_t mSz,
+                     char* voice, size_t vSz, char* sysPrompt, size_t sSz, bool& ttsEn) {
+    ensureMuxes();
+    if (xSemaphoreTake(g_aiCfgMux, pdMS_TO_TICKS(50))) {
+        prov = g_cfgProvider;
+        strlcpy(apiKey, g_cfgApiKey, kSz);
+        strlcpy(model, g_cfgModel, mSz);
+        strlcpy(voice, g_cfgVoice, vSz);
+        strlcpy(sysPrompt, g_cfgSystem, sSz);
+        ttsEn = g_cfgTtsEnabled;
+        xSemaphoreGive(g_aiCfgMux);
+    }
+}
+
+void runTextAskJob() {
+    String qText;
+    if (xSemaphoreTake(g_aiStateMux, pdMS_TO_TICKS(50))) {
+        qText = g_pendingTextPrompt;
+        g_pendingTextPrompt = "";
+        xSemaphoreGive(g_aiStateMux);
+    }
+    qText.trim();
+    if (qText.length() == 0) {
+        markJobCompleted(AiJobKind::TEXT_ASK);
+        return;
+    }
+
+    uint8_t prov = 0;
+    char apiKey[200]{}, model[48]{}, voice[24]{}, sysPrompt[160]{};
+    bool ttsEn = true;
+    copyCfgSnapshot(prov, apiKey, sizeof(apiKey), model, sizeof(model), voice, sizeof(voice), sysPrompt, sizeof(sysPrompt), ttsEn);
+
+    if (apiKey[0] == '\0') {
+        setAiStatus(AiStatus::ERROR, "Web UI'dan API Anahtarı girin", qText.c_str(), "");
+        markJobCompleted(AiJobKind::TEXT_ASK);
+        return;
+    }
+    if (WiFi.status() != WL_CONNECTED) {
+        setAiStatus(AiStatus::ERROR, "Wi-Fi bağlı değil", qText.c_str(), "");
+        markJobCompleted(AiJobKind::TEXT_ASK);
+        return;
+    }
+
+    setAiStatus(AiStatus::THINKING, "Yanıt hazırlanıyor...", qText.c_str(), "");
+    char errMsg[128]{};
+    String answer;
+    AiDeviceAction act{};
+    const bool ok = (prov == 0)
+                        ? openAiChat(apiKey, model, sysPrompt, qText, answer, act, errMsg, sizeof(errMsg), true)
+                        : geminiAskText(apiKey, model, sysPrompt, qText, true, answer, act, errMsg, sizeof(errMsg));
+    if (!ok) {
+        setAiStatus(AiStatus::ERROR, errMsg[0] ? errMsg : "API hatası", qText.c_str(), "");
+        markJobCompleted(AiJobKind::TEXT_ASK);
+        return;
+    }
+
+    pushHistory(qText.c_str(), answer.c_str());
+    const bool skipTtsForBriefing = (act.valid && strcasecmp(act.cmd, "briefing") == 0);
+    char ttsWarn[64]{};
+    if (ttsEn && !g_cancelReq && !skipTtsForBriefing) {
+        setAiStatus(AiStatus::SPEAKING, "Sesli yanıtlanıyor...", qText.c_str(), answer.c_str());
+        if (prov == 0) openAiSpeak(apiKey, voice, answer);
+        else geminiSpeak(apiKey, voice, answer, ttsWarn, sizeof(ttsWarn));
+    }
+    setAiStatus(AiStatus::IDLE,
+                ttsWarn[0] ? ttsWarn : "Hazır • Basılı Tut & Konuş",
+                qText.c_str(), answer.c_str());
+    if (act.valid) queueDeviceAction(act);
+    markJobCompleted(AiJobKind::TEXT_ASK);
+}
+
+void runBriefingJob() {
+    String prompt, fallback;
+    uint8_t speakVol = 70;
+    if (xSemaphoreTake(g_aiStateMux, pdMS_TO_TICKS(50))) {
+        prompt = g_pendingBriefPrompt;
+        fallback = g_pendingBriefFallback;
+        speakVol = g_pendingBriefVol;
+        g_pendingBriefPrompt = "";
+        g_pendingBriefFallback = "";
+        xSemaphoreGive(g_aiStateMux);
+    }
+
+    uint8_t prov = 0;
+    char apiKey[200]{}, model[48]{}, voice[24]{}, sysPrompt[160]{};
+    bool ttsEn = true;
+    copyCfgSnapshot(prov, apiKey, sizeof(apiKey), model, sizeof(model), voice, sizeof(voice), sysPrompt, sizeof(sysPrompt), ttsEn);
+
+    const uint8_t savedVol = audioGetVolumePct();
+    radioStop();
+    delay(120);
+    radioSetVolume(speakVol);
+    audioPlayHourlyChime();
+
+    String msg = fallback;
+    if (apiKey[0] != '\0' && WiFi.status() == WL_CONNECTED && prompt.length() > 0 && !g_cancelReq) {
+        setAiStatus(AiStatus::THINKING, "Günlük brifing hazırlanıyor...", "Günaydın • Günlük Brifing", "");
+        char errMsg[128]{};
+        String aiAns;
+        AiDeviceAction dummyAct{};
+        const bool ok = (prov == 0)
+                            ? openAiChat(apiKey, model, "Kısa, enerjik ve samimi bir Türkçe sabah/karşılama brifingi ver (4-5 cümle).", prompt, aiAns, dummyAct, errMsg, sizeof(errMsg), false)
+                            : geminiAskText(apiKey, model, "Kısa, enerjik ve samimi bir Türkçe sabah/karşılama brifingi ver (4-5 cümle).", prompt, false, aiAns, dummyAct, errMsg, sizeof(errMsg));
+        if (ok && aiAns.length() > 0) {
+            msg = aiAns;
+        }
+    }
+
+    if (apiKey[0] != '\0' && WiFi.status() == WL_CONNECTED && msg.length() > 0 && !g_cancelReq) {
+        setAiStatus(AiStatus::SPEAKING, "Günlük brifing okunuyor...", "Günlük Brifing", msg.c_str());
+        char ttsWarn[64]{};
+        if (prov == 0) openAiSpeak(apiKey, voice, msg);
+        else geminiSpeak(apiKey, voice, msg, ttsWarn, sizeof(ttsWarn));
+    }
+    radioSetVolume(savedVol);
+
+    setAiStatus(AiStatus::IDLE, "Hazır • Basılı Tut & Konuş", "Günlük Brifing", msg.c_str());
+    markJobCompleted(AiJobKind::BRIEFING);
+}
+
+void runHourlyJob() {
+    uint8_t hour = 0;
+    if (xSemaphoreTake(g_aiStateMux, pdMS_TO_TICKS(50))) {
+        hour = g_pendingHourlyHour;
+        xSemaphoreGive(g_aiStateMux);
+    }
+
+    uint8_t prov = 0;
+    char apiKey[200]{}, model[48]{}, voice[24]{}, sysPrompt[160]{};
+    bool ttsEn = true;
+    copyCfgSnapshot(prov, apiKey, sizeof(apiKey), model, sizeof(model), voice, sizeof(voice), sysPrompt, sizeof(sysPrompt), ttsEn);
+
+    radioStop();
+    delay(120);
+    audioPlayHourlyChime();
+
+    if (apiKey[0] != '\0' && WiFi.status() == WL_CONNECTED && !g_cancelReq) {
+        char spoken[48];
+        if (hour == 0) strlcpy(spoken, "Saat gece yarısı.", sizeof(spoken));
+        else snprintf(spoken, sizeof(spoken), "Saat tam %u.", static_cast<unsigned>(hour));
+        char ttsWarn[64]{};
+        if (prov == 0) openAiSpeak(apiKey, voice, String(spoken));
+        else geminiSpeak(apiKey, voice, String(spoken), ttsWarn, sizeof(ttsWarn));
+    }
+    markJobCompleted(AiJobKind::HOURLY);
 }
 
 void aiTask(void* param) {
@@ -1249,6 +1620,19 @@ void aiTask(void* param) {
             g_cancelReq = false;
             runAiConversation();
             g_recActive = false;
+            markJobCompleted(AiJobKind::PTT_VOICE);
+        } else if (g_cmdTextAsk) {
+            g_cmdTextAsk = false;
+            g_cancelReq = false;
+            runTextAskJob();
+        } else if (g_cmdBriefing) {
+            g_cmdBriefing = false;
+            g_cancelReq = false;
+            runBriefingJob();
+        } else if (g_cmdHourly) {
+            g_cmdHourly = false;
+            g_cancelReq = false;
+            runHourlyJob();
         }
         vTaskDelay(pdMS_TO_TICKS(30));
     }
@@ -1259,7 +1643,23 @@ void aiTask(void* param) {
 void aiInit(const DeviceConfig& cfg) {
     ensureMuxes();
     aiUpdateConfig(cfg);
+    aiUpdateContext(cfg);
     setAiStatus(AiStatus::IDLE, cfg.aiApiKey[0] ? "Hazır • Basılı Tut & Konuş" : "Web UI'dan API Key girin", "", "");
+}
+
+void aiUpdateContext(const DeviceConfig& cfg) {
+    ensureMuxes();
+    String st;
+    for (uint8_t i = 0; i < cfg.radioStationCount && i < MAX_RADIO_STATIONS; ++i) {
+        if (i > 0) st += ", ";
+        st += String(static_cast<unsigned>(i));
+        st += ":";
+        st += cfg.radioStations[i].name;
+    }
+    if (xSemaphoreTake(g_aiCfgMux, pdMS_TO_TICKS(50))) {
+        g_stationSummary = st;
+        xSemaphoreGive(g_aiCfgMux);
+    }
 }
 
 void aiUpdateConfig(const DeviceConfig& cfg) {
@@ -1275,6 +1675,7 @@ void aiUpdateConfig(const DeviceConfig& cfg) {
         g_discoveredGeminiTts = "";
         xSemaphoreGive(g_aiCfgMux);
     }
+    aiUpdateContext(cfg);
     if (xSemaphoreTake(g_aiStateMux, pdMS_TO_TICKS(50))) {
         g_aiState.hasApiKey = (cfg.aiApiKey[0] != '\0');
         g_aiState.provider = cfg.aiProvider % 2;
@@ -1293,7 +1694,8 @@ void aiStartTask() {
 }
 
 void aiStartRecording() {
-    if (g_recActive || aiGetStatus() == AiStatus::THINKING || aiGetStatus() == AiStatus::SPEAKING) {
+    if (g_recActive || g_cmdStartRec || g_cmdTextAsk || g_cmdBriefing ||
+        aiGetStatus() == AiStatus::THINKING || aiGetStatus() == AiStatus::SPEAKING) {
         return;
     }
     g_cancelReq = false;
@@ -1312,6 +1714,82 @@ void aiCancel() {
     g_sendOnStop = false;
     g_recActive = false;
     g_cmdStartRec = false;
+    g_cmdTextAsk = false;
+    g_cmdBriefing = false;
+    g_cmdHourly = false;
+}
+
+bool aiAskText(const char* text) {
+    if (!text || !text[0]) return false;
+    if (g_recActive || g_cmdStartRec || g_cmdTextAsk || g_cmdBriefing ||
+        aiGetStatus() != AiStatus::IDLE) {
+        return false;
+    }
+    ensureMuxes();
+    if (xSemaphoreTake(g_aiStateMux, pdMS_TO_TICKS(50))) {
+        g_pendingTextPrompt = String(text);
+        xSemaphoreGive(g_aiStateMux);
+    }
+    g_cancelReq = false;
+    g_cmdTextAsk = true;
+    return true;
+}
+
+bool aiTriggerBriefing(const char* briefingPrompt, const char* fallbackText, uint8_t speakVolumePct) {
+    if (g_recActive || g_cmdBriefing || aiGetStatus() != AiStatus::IDLE) {
+        return false;
+    }
+    ensureMuxes();
+    if (xSemaphoreTake(g_aiStateMux, pdMS_TO_TICKS(50))) {
+        g_pendingBriefPrompt = briefingPrompt ? String(briefingPrompt) : String("");
+        g_pendingBriefFallback = fallbackText ? String(fallbackText) : String("Günaydın!");
+        g_pendingBriefVol = constrain(speakVolumePct, 10, 100);
+        xSemaphoreGive(g_aiStateMux);
+    }
+    g_cancelReq = false;
+    g_cmdBriefing = true;
+    return true;
+}
+
+bool aiTriggerHourly(uint8_t hour, uint8_t minute) {
+    if (g_recActive || g_cmdStartRec || g_cmdTextAsk || g_cmdBriefing || g_cmdHourly ||
+        aiGetStatus() != AiStatus::IDLE) {
+        return false;
+    }
+    ensureMuxes();
+    if (xSemaphoreTake(g_aiStateMux, pdMS_TO_TICKS(50))) {
+        g_pendingHourlyHour = hour % 24;
+        g_pendingHourlyMin = minute % 60;
+        xSemaphoreGive(g_aiStateMux);
+    }
+    g_cancelReq = false;
+    g_cmdHourly = true;
+    return true;
+}
+
+bool aiPollDeviceAction(AiDeviceAction& out) {
+    out = AiDeviceAction{};
+    ensureMuxes();
+    if (xSemaphoreTake(g_aiStateMux, pdMS_TO_TICKS(20))) {
+        if (g_pendingAction.valid) {
+            out = g_pendingAction;
+            g_pendingAction = AiDeviceAction{};
+        }
+        xSemaphoreGive(g_aiStateMux);
+    }
+    return out.valid;
+}
+
+AiJobKind aiGetLastCompletedJob(uint32_t& completedAtMsOut) {
+    ensureMuxes();
+    AiJobKind k = AiJobKind::NONE;
+    completedAtMsOut = 0;
+    if (xSemaphoreTake(g_aiStateMux, pdMS_TO_TICKS(20))) {
+        k = g_lastJob;
+        completedAtMsOut = g_lastJobDoneMs;
+        xSemaphoreGive(g_aiStateMux);
+    }
+    return k;
 }
 
 bool aiCopyState(AiState& out) {
@@ -1362,7 +1840,8 @@ bool aiRunSelfTest(String& reportJsonOut,
     if (prov == 0) {
         String ans;
         char err[128]{};
-        const bool ok = openAiChat(apiKey, model, "Sadece OK yaz.", String("Merhaba"), ans, err, sizeof(err));
+        AiDeviceAction dummyAct{};
+        const bool ok = openAiChat(apiKey, model, "Sadece OK yaz.", String("Merhaba"), ans, dummyAct, err, sizeof(err), false);
         doc["ok"] = ok;
         doc["chatModel"] = model[0] ? model : "gpt-4o-mini";
         doc["pingReply"] = ans;
@@ -1617,10 +2096,22 @@ bool aiRunSelfTest(String& reportJsonOut,
 
 void aiInit(const DeviceConfig&) {}
 void aiUpdateConfig(const DeviceConfig&) {}
+void aiUpdateContext(const DeviceConfig&) {}
 void aiStartTask() {}
 void aiStartRecording() {}
 void aiStopRecording(bool) {}
 void aiCancel() {}
+bool aiAskText(const char*) { return false; }
+bool aiTriggerBriefing(const char*, const char*, uint8_t) { return false; }
+bool aiTriggerHourly(uint8_t, uint8_t) { return false; }
+bool aiPollDeviceAction(AiDeviceAction& out) {
+    out = AiDeviceAction{};
+    return false;
+}
+AiJobKind aiGetLastCompletedJob(uint32_t& completedAtMsOut) {
+    completedAtMsOut = 0;
+    return AiJobKind::NONE;
+}
 bool aiCopyState(AiState& out) {
     memset(&out, 0, sizeof(out));
     return false;

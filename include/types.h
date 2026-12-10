@@ -70,8 +70,12 @@ struct AlarmItem {
     uint8_t hour;
     uint8_t minute;
     bool enabled;
-    uint8_t repeatMode; // 0=Her Gün, 1=Hafta İçi, 2=Hafta Sonu
+    uint8_t repeatMode;      // 0=Her Gün, 1=Hafta İçi, 2=Hafta Sonu
     char label[24];
+    uint8_t soundMode;       // 0=Zil, 1=Radyo
+    uint8_t radioStationIdx; // 0..MAX_RADIO_STATIONS-1
+    bool fadeIn;             // true: 120sn %20 -> %100
+    bool briefingOnStop;     // true: %70 karşılama + günlük brifing
 };
 
 struct WorldCity {
@@ -120,6 +124,13 @@ struct DeviceConfig {
     char aiVoice[24];
     char aiSystem[160];
     bool aiTtsEnabled;
+    uint8_t screenBrightness; // 10..100 (%)
+    bool hourlyChimeEnabled;
+    uint8_t hourlyStartHour;  // 0..23
+    uint8_t hourlyEndHour;    // 0..23
+    uint8_t btnVolUpPin;      // 255 = disabled
+    uint8_t btnVolDownPin;    // 255 = disabled
+    uint8_t btnPttPin;        // 255 = disabled
 };
 
 enum class AiStatus : uint8_t {

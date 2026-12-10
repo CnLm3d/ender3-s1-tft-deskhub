@@ -8,7 +8,7 @@
 
 namespace {
 #ifdef DISPLAY_TJC_480X272
-uint8_t g_tjcLastBri = 255;
+uint8_t g_tjcLastPct = 255;
 #endif
 #ifdef CYD_2432S028R
 constexpr uint32_t LDR_SAMPLE_MS = 250UL;
@@ -116,11 +116,12 @@ void ldrTick(uint32_t nowMs, const DeviceConfig& cfg, bool isNightPage) {
     }
 #elif defined(DISPLAY_TJC_480X272)
     (void)nowMs;
-    (void)cfg;
-    const uint8_t targetBri = isNightPage ? 20 : 255;
-    if (targetBri != g_tjcLastBri) {
-        g_tjcLastBri = targetBri;
-        tjcSetBrightness(targetBri);
+    const uint8_t userPct = constrain(cfg.screenBrightness, 10, 100);
+    const uint8_t targetPct = isNightPage ? min<uint8_t>(15, userPct) : userPct;
+    if (targetPct != g_tjcLastPct) {
+        g_tjcLastPct = targetPct;
+        const uint8_t bri255 = static_cast<uint8_t>((static_cast<uint16_t>(targetPct) * 255U + 50U) / 100U);
+        tjcSetBrightness(bri255);
     }
 #else
     (void)nowMs;
@@ -156,6 +157,8 @@ uint8_t ldrGetLightPercent() {
 uint8_t ldrGetBacklightPercent() {
 #ifdef CYD_2432S028R
     return static_cast<uint8_t>((static_cast<uint16_t>(g_curPwm) * 100U + 127U) / 255U);
+#elif defined(DISPLAY_TJC_480X272)
+    return (g_tjcLastPct <= 100) ? g_tjcLastPct : 100;
 #else
     return 100;
 #endif

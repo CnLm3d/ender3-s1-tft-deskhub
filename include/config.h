@@ -119,6 +119,18 @@ constexpr uint8_t DEFAULT_BUZZER_PIN = TJC_BEEP_PIN;
 constexpr uint8_t DEFAULT_BUZZER_PIN = 0;
 #endif
 
+// Optional external physical buttons (GPIO 0, 2, 13, 14, 15, 27 -> active LOW with INPUT_PULLUP)
+constexpr uint8_t BTN_PIN_DISABLED = 255;
+#ifdef ESP_MUSE_PROTO
+constexpr uint8_t DEFAULT_BTN_VOL_UP_PIN   = 14;
+constexpr uint8_t DEFAULT_BTN_VOL_DOWN_PIN = 13;
+constexpr uint8_t DEFAULT_BTN_PTT_PIN      = 0;
+#else
+constexpr uint8_t DEFAULT_BTN_VOL_UP_PIN   = BTN_PIN_DISABLED;
+constexpr uint8_t DEFAULT_BTN_VOL_DOWN_PIN = BTN_PIN_DISABLED;
+constexpr uint8_t DEFAULT_BTN_PTT_PIN      = BTN_PIN_DISABLED;
+#endif
+
 // Default Wi-Fi & Location
 constexpr char DEFAULT_WIFI_SSID[] = "WIFI_ADINIZ";
 constexpr char DEFAULT_WIFI_PASS[] = "WIFI_SIFRENIZ";

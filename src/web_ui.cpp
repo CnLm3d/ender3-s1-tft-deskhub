@@ -14,6 +14,7 @@
 #include "audio_radio.h"
 #include "battery.h"
 #include "config.h"
+#include "ext_buttons.h"
 #include "led_strip.h"
 #include "light_sensor.h"
 #include "net_services.h"
@@ -27,6 +28,7 @@ OtaProgressCb g_otaCb = nullptr;
 bool g_started = false;
 bool g_routesRegistered = false;
 PageId g_activePage = PageId::CLOCK;
+int8_t g_ringingAlarm = -1;
 WebAction g_pending{WebActionType::NONE, 0};
 #if HAS_WIFI_OTA
 size_t g_otaTotal = 0;
@@ -203,9 +205,14 @@ const char WEB_UI_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
     </div>
 
     <div class="card">
-      <h2>Alarmlar (3 Bağımsız Alarm)</h2>
+      <h2>Alarmlar (3 Bağımsız Alarm • Zil / Radyo + Fade-In)</h2>
       <div id="alarmBox"></div>
-      <h2 style="margin-top:14px;">Gece Modu &amp; Ekran</h2>
+      <div id="briefBtnRow" style="display:none;margin-top:8px;">
+        <button class="btn amb" onclick="testBriefing()">Karşılama &amp; Günlük Brifing Test Et (%70)</button>
+      </div>
+      <h2 style="margin-top:14px;">Gece Modu &amp; Ekran Işığı</h2>
+      <label>Ekran Parlaklığı (TJC dim): <span id="scrBriLbl">%100</span></label>
+      <input id="scrBri" type="range" min="10" max="100" step="5" value="100" oninput="document.getElementById('scrBriLbl').textContent='%'+this.value" onchange="setBrightness(this.value)">
       <div class="row">
         <div><label>Gece Modu</label><select id="nightEn"><option value="0">Kapalı</option><option value="1">Açık</option></select></div>
         <div><label>Başlangıç Saat</label><input id="nightS" type="number" min="0" max="23"></div>
@@ -214,6 +221,25 @@ const char WEB_UI_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
       <div class="row">
         <div><label>Ekran Yönü</label><select id="rot"><option value="1">Yatay 0°</option><option value="3">Yatay 180° (Ters)</option></select></div>
         <div><label>Buzzer GPIO (0=Yok)</label><input id="buzz" type="number" min="0" max="39"></div>
+      </div>
+      <div id="hourlyBox" style="display:none;margin-top:12px;">
+        <h2>Konuşan Saat (Saat Başı Anons)</h2>
+        <div class="row">
+          <div><label>Saat Başı Anons</label><select id="hrEn"><option value="0">Kapalı</option><option value="1">Açık</option></select></div>
+          <div><label>Başlangıç Saat</label><input id="hrS" type="number" min="0" max="23"></div>
+          <div><label>Bitiş Saat</label><input id="hrE" type="number" min="0" max="23"></div>
+        </div>
+        <button class="btn amb" onclick="testHourly()" style="margin-top:6px;">Saat Başı Anonsu Şimdi Test Et</button>
+      </div>
+      <div id="btnBox" style="display:none;margin-top:12px;">
+        <h2>Fiziksel Buton Pinleri (Muse Proto V1.5 → GND)</h2>
+        <div class="row">
+          <div><label>Ses Artır (VOL+)</label><select id="btnVU" onchange="checkBtnPins()"></select></div>
+          <div><label>Ses Azalt (VOL-)</label><select id="btnVD" onchange="checkBtnPins()"></select></div>
+          <div><label>Global AI Bas-Konuş</label><select id="btnPtt" onchange="checkBtnPins()"></select></div>
+        </div>
+        <div id="btnWarn" style="font-size:11px;color:var(--amb);margin-top:4px;">Butonları seçilen pin ile GND arasına bağlayın (dahili pull-up açık).</div>
+        <button class="btn ok" onclick="saveButtons()" style="margin-top:6px;">Buton Pinlerini Kaydet</button>
       </div>
       <div id="ldrBox">
         <h2 style="margin-top:12px;">Otomatik Parlaklık (CYD LDR GPIO 34)</h2>
@@ -297,7 +323,11 @@ const char WEB_UI_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
         <button class="btn ok" onclick="saveAi()">AI Ayarlarını Kaydet</button>
         <button class="btn amb" id="micBtn" onclick="runMicTest()">Mikrofon Echo Testi (2.5 sn)</button>
       </div>
-      <div id="aiTestMsg" style="font-size:12px;color:var(--mu);margin-top:6px;">Menü → AI Sohbet sayfasında orta tuşa (ENT) basılı tutup konuşun.</div>
+      <div class="row" style="margin-top:8px;">
+        <input id="aiAskInp" style="flex:3;" placeholder="Yazılı komut/soru: ör. Radyoyu aç / Piyasa sayfasını aç">
+        <button class="btn" style="flex:1;margin-top:0;" onclick="askAiText()">Gönder</button>
+      </div>
+      <div id="aiTestMsg" style="font-size:12px;color:var(--mu);margin-top:6px;">Herhangi bir ekranda PTT tuşuna veya AI Sohbet'te orta tuşa (ENT) basılı tutup konuşun.</div>
     </div>
 
     <div class="card">
@@ -451,15 +481,42 @@ async function loadState(fillForms){
   updLedMa();
 
   const ab=document.getElementById('alarmBox'); ab.innerHTML='';
+  const stOpts=state.radio.stations.map((st,si)=>`<option value="${si}">Radyo: ${st.n}</option>`).join('');
   state.alarms.forEach((a,i)=>{
     const hh=String(a.h).padStart(2,'0'), mm=String(a.m).padStart(2,'0');
-    ab.innerHTML+=`<div class="arow">
+    ab.innerHTML+=`<div class="arow" style="grid-template-columns:88px 1fr 94px 72px;margin-bottom:4px;">
       <input type="time" id="at${i}" value="${hh}:${mm}">
       <input id="al${i}" maxlength="22" value="${a.l}">
       <select id="ar${i}"><option value="0"${a.r==0?' selected':''}>Her Gün</option><option value="1"${a.r==1?' selected':''}>Hafta İçi</option><option value="2"${a.r==2?' selected':''}>Hafta Sonu</option></select>
       <select id="ae${i}"><option value="1"${a.e?' selected':''}>Açık</option><option value="0"${!a.e?' selected':''}>Kapalı</option></select>
+    </div>
+    <div class="row" style="margin-bottom:8px;">
+      <select id="asnd${i}"><option value="-1">Ses: Zil</option>${stOpts}</select>
+      <select id="afade${i}"><option value="1"${a.fade!==false?' selected':''}>120sn Fade (%20→%100)</option><option value="0"${a.fade===false?' selected':''}>Sabit Ses</option></select>
+      <select id="abrf${i}"><option value="1"${a.brief!==false?' selected':''}>Durunca Brifing (%70)</option><option value="0"${a.brief===false?' selected':''}>Sadece Dur</option></select>
     </div>`;
   });
+  state.alarms.forEach((a,i)=>{
+    const el=document.getElementById('asnd'+i);
+    if(el) el.value=(a.snd===1)?String(a.stIdx||0):'-1';
+  });
+
+  document.getElementById('scrBri').value=state.scrBri||100;
+  document.getElementById('scrBriLbl').textContent='%'+(state.scrBri||100);
+  document.getElementById('briefBtnRow').style.display=state.muse?'block':'none';
+  document.getElementById('hourlyBox').style.display=state.muse?'block':'none';
+  document.getElementById('btnBox').style.display=state.muse?'block':'none';
+  if(state.hourly){
+    document.getElementById('hrEn').value=state.hourly.en?'1':'0';
+    document.getElementById('hrS').value=state.hourly.s;
+    document.getElementById('hrE').value=state.hourly.e;
+  }
+  if(state.btns){
+    fillPinSel('btnVU',state.btns.volUp);
+    fillPinSel('btnVD',state.btns.volDn);
+    fillPinSel('btnPtt',state.btns.ptt);
+    checkBtnPins();
+  }
 
   document.getElementById('nightEn').value=state.nightEn?'1':'0';
   document.getElementById('nightS').value=state.nightS;
@@ -570,12 +627,54 @@ async function saveAll(){
     ldrMax:parseInt(document.getElementById('ldrMax').value||100),
     alarms:[0,1,2].map(i=>{
       const p=document.getElementById('at'+i).value.split(':');
-      return {h:parseInt(p[0]||0),m:parseInt(p[1]||0),l:document.getElementById('al'+i).value,r:parseInt(document.getElementById('ar'+i).value),e:document.getElementById('ae'+i).value==='1'};
+      const sv=parseInt(document.getElementById('asnd'+i).value);
+      return {h:parseInt(p[0]||0),m:parseInt(p[1]||0),l:document.getElementById('al'+i).value,r:parseInt(document.getElementById('ar'+i).value),e:document.getElementById('ae'+i).value==='1',snd:sv>=0?1:0,stIdx:sv>=0?sv:0,fade:document.getElementById('afade'+i).value==='1',brief:document.getElementById('abrf'+i).value==='1'};
     }),
+    scrBri:parseInt(document.getElementById('scrBri').value||100),
+    hourly:{en:document.getElementById('hrEn').value==='1',s:parseInt(document.getElementById('hrS').value||8),e:parseInt(document.getElementById('hrE').value||22)},
     world:[0,1,2,3].map(i=>({n:document.getElementById('wn'+i).value,o:parseInt(document.getElementById('wo'+i).value||0)}))
   };
   await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   toast('Tüm ayarlar kaydedildi!');loadState(true);
+}
+const PIN_OPTS=[[255,'Kapalı'],[0,'GPIO 0 (Kart IO0)'],[14,'GPIO 14 (Sağ Header)'],[13,'GPIO 13 (Sağ Header)'],[15,'GPIO 15 (Sol Header)'],[2,'GPIO 2 (Sol Header)'],[27,'GPIO 27 (Sağ • WLED boşsa)']];
+function fillPinSel(id,val){
+  const el=document.getElementById(id); el.innerHTML='';
+  PIN_OPTS.forEach(([p,lbl])=>{const o=document.createElement('option');o.value=String(p);o.textContent=lbl;el.appendChild(o);});
+  el.value=String(val!==undefined?val:255);
+}
+function checkBtnPins(){
+  const vu=parseInt(document.getElementById('btnVU').value||255);
+  const vd=parseInt(document.getElementById('btnVD').value||255);
+  const pt=parseInt(document.getElementById('btnPtt').value||255);
+  const ledOn=state&&state.led&&state.led.en;
+  const ledPin=state&&state.led?state.led.pin:22;
+  const w=document.getElementById('btnWarn');
+  const active=[vu,vd,pt].filter(p=>p!==255);
+  const dup=(new Set(active)).size!==active.length;
+  const ledHit=ledOn&&active.includes(ledPin);
+  if(ledHit){w.style.color='var(--err)';w.textContent='UYARI: Seçilen pin WLED (GPIO '+ledPin+') ile çakışıyor!';}
+  else if(dup){w.style.color='var(--err)';w.textContent='UYARI: Aynı pin iki butona atanamaz!';}
+  else{w.style.color='var(--amb)';w.textContent='Butonları pin ↔ GND bağlayın. GPIO 0 aktifse boot portal tuşu devre dışı kalır.';}
+}
+async function setBrightness(v){
+  await fetch('/api/brightness?v='+v,{method:'POST'});
+  toast('Ekran parlaklığı: %'+v);
+}
+async function saveButtons(){
+  const body={volUp:parseInt(document.getElementById('btnVU').value),volDn:parseInt(document.getElementById('btnVD').value),ptt:parseInt(document.getElementById('btnPtt').value)};
+  const r=await fetch('/api/buttons',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  toast(r.ok?'Buton pinleri kaydedildi!':(await r.text()));
+  if(r.ok) loadState(true);
+}
+async function testBriefing(){await fetch('/api/briefing',{method:'POST'});toast('Günlük brifing başlatıldı');}
+async function testHourly(){await fetch('/api/hourly?test=1',{method:'POST'});toast('Saat başı anonsu başlatıldı');}
+async function askAiText(){
+  const inp=document.getElementById('aiAskInp'), msg=document.getElementById('aiTestMsg');
+  const t=inp.value.trim(); if(!t){toast('Komut veya soru yazın');return;}
+  const r=await fetch('/api/ai/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:t})});
+  if(r.ok){inp.value='';msg.textContent='AI işliyor: '+t;toast('Gönderildi!');setTimeout(()=>loadState(false),2500);}
+  else{toast(await r.text());}
 }
 async function saveAi(){
   const body={
@@ -651,6 +750,8 @@ void handleState() {
     doc["aiA"] = aiSt.answer;
 #endif
     doc["page"] = static_cast<uint8_t>(g_activePage);
+    doc["ringing"] = g_ringingAlarm;
+    doc["scrBri"] = constrain(g_cfgPtr->screenBrightness, 10, 100);
     doc["light"] = g_cfgPtr->lightTheme;
     doc["cyc"] = g_cfgPtr->autoCycle;
     doc["otaEn"] = (HAS_WIFI_OTA != 0);
@@ -672,6 +773,16 @@ void handleState() {
     doc["ldrRaw"] = ldrGetRaw();
     doc["ldrPct"] = ldrGetLightPercent();
     doc["blPct"] = ldrGetBacklightPercent();
+
+    JsonObject hr = doc["hourly"].to<JsonObject>();
+    hr["en"] = g_cfgPtr->hourlyChimeEnabled;
+    hr["s"] = g_cfgPtr->hourlyStartHour;
+    hr["e"] = g_cfgPtr->hourlyEndHour;
+
+    JsonObject btns = doc["btns"].to<JsonObject>();
+    btns["volUp"] = g_cfgPtr->btnVolUpPin;
+    btns["volDn"] = g_cfgPtr->btnVolDownPin;
+    btns["ptt"] = g_cfgPtr->btnPttPin;
 
     JsonObject led = doc["led"].to<JsonObject>();
     led["en"] = g_cfgPtr->ledEnabled;
@@ -707,6 +818,10 @@ void handleState() {
         ao["e"] = g_cfgPtr->alarms[i].enabled;
         ao["r"] = g_cfgPtr->alarms[i].repeatMode;
         ao["l"] = g_cfgPtr->alarms[i].label;
+        ao["snd"] = g_cfgPtr->alarms[i].soundMode;
+        ao["stIdx"] = g_cfgPtr->alarms[i].radioStationIdx;
+        ao["fade"] = g_cfgPtr->alarms[i].fadeIn;
+        ao["brief"] = g_cfgPtr->alarms[i].briefingOnStop;
     }
 
     JsonArray world = doc["world"].to<JsonArray>();
@@ -915,6 +1030,20 @@ void handleConfigPost() {
         g_cfgPtr->alarms[i].repeatMode = (alarms[i]["r"] | 0) % 3;
         const char* lbl = alarms[i]["l"] | "Alarm";
         strlcpy(g_cfgPtr->alarms[i].label, lbl, sizeof(g_cfgPtr->alarms[i].label));
+        g_cfgPtr->alarms[i].soundMode = (alarms[i]["snd"] | g_cfgPtr->alarms[i].soundMode) % 2;
+        g_cfgPtr->alarms[i].radioStationIdx = (alarms[i]["stIdx"] | g_cfgPtr->alarms[i].radioStationIdx) % MAX_RADIO_STATIONS;
+        g_cfgPtr->alarms[i].fadeIn = alarms[i]["fade"] | g_cfgPtr->alarms[i].fadeIn;
+        g_cfgPtr->alarms[i].briefingOnStop = alarms[i]["brief"] | g_cfgPtr->alarms[i].briefingOnStop;
+    }
+
+    if (!doc["scrBri"].isNull()) {
+        g_cfgPtr->screenBrightness = constrain(static_cast<int>(doc["scrBri"] | g_cfgPtr->screenBrightness), 10, 100);
+    }
+    if (doc["hourly"].is<JsonObject>()) {
+        JsonObject hr = doc["hourly"].as<JsonObject>();
+        g_cfgPtr->hourlyChimeEnabled = hr["en"] | g_cfgPtr->hourlyChimeEnabled;
+        g_cfgPtr->hourlyStartHour = static_cast<uint8_t>(hr["s"] | g_cfgPtr->hourlyStartHour) % 24;
+        g_cfgPtr->hourlyEndHour = static_cast<uint8_t>(hr["e"] | g_cfgPtr->hourlyEndHour) % 24;
     }
 
     JsonArray world = doc["world"].as<JsonArray>();
@@ -1037,6 +1166,7 @@ void webUiStart(DeviceConfig& cfg) {
     if (g_started) return;
 
     MDNS.begin(MDNS_HOSTNAME);
+    g_web.enableCORS(true);
     if (!g_routesRegistered) {
         g_web.on("/", HTTP_GET, []() { g_web.send_P(200, "text/html; charset=utf-8", WEB_UI_HTML); });
         g_web.on("/api/state", HTTP_GET, handleState);
@@ -1048,6 +1178,108 @@ void webUiStart(DeviceConfig& cfg) {
         g_web.on("/api/led", HTTP_POST, handleLed);
         g_web.on("/api/config", HTTP_POST, handleConfigPost);
         g_web.on("/api/action", HTTP_POST, handleAction);
+        g_web.on("/api/brightness", HTTP_POST, []() {
+            if (!g_cfgPtr) return;
+            int v = g_cfgPtr->screenBrightness;
+            if (g_web.hasArg("v")) {
+                v = g_web.arg("v").toInt();
+            } else if (g_web.hasArg("plain")) {
+                JsonDocument d;
+                if (!deserializeJson(d, g_web.arg("plain"))) v = d["v"] | v;
+            }
+            g_cfgPtr->screenBrightness = static_cast<uint8_t>(constrain(v, 10, 100));
+            saveConfig(*g_cfgPtr);
+            g_pending = {WebActionType::BRIGHTNESS_UPDATED, g_cfgPtr->screenBrightness};
+            g_web.send(200, "text/plain", "OK");
+        });
+        g_web.on("/api/alarm/stop", HTTP_POST, []() {
+            g_pending = {WebActionType::STOP_ALARM, 0};
+            g_web.send(200, "text/plain", "OK");
+        });
+        g_web.on("/api/alarm/snooze", HTTP_POST, []() {
+            g_pending = {WebActionType::SNOOZE_ALARM, 0};
+            g_web.send(200, "text/plain", "OK");
+        });
+#ifdef ESP_MUSE_PROTO
+        g_web.on("/api/buttons", HTTP_POST, []() {
+            if (!g_cfgPtr) return;
+            JsonDocument d;
+            if (deserializeJson(d, g_web.arg("plain"))) {
+                g_web.send(400, "text/plain", "Bad JSON");
+                return;
+            }
+            auto validOrOff = [](int pin) -> bool {
+                return (pin == BTN_PIN_DISABLED) || (pin >= 0 && pin <= 255 && extBtnIsValidPin(static_cast<uint8_t>(pin)));
+            };
+            const int vu = d["volUp"] | g_cfgPtr->btnVolUpPin;
+            const int vd = d["volDn"] | g_cfgPtr->btnVolDownPin;
+            const int pt = d["ptt"] | g_cfgPtr->btnPttPin;
+            if (!validOrOff(vu) || !validOrOff(vd) || !validOrOff(pt)) {
+                g_web.send(400, "text/plain", "Geçersiz pin");
+                return;
+            }
+            const int active[3] = {vu, vd, pt};
+            for (int i = 0; i < 3; ++i) {
+                if (active[i] == BTN_PIN_DISABLED) continue;
+                if (g_cfgPtr->ledEnabled && active[i] == g_cfgPtr->ledPin) {
+                    g_web.send(400, "text/plain", "WLED pini ile çakışıyor");
+                    return;
+                }
+                for (int j = i + 1; j < 3; ++j) {
+                    if (active[i] == active[j]) {
+                        g_web.send(400, "text/plain", "Aynı pin iki butona atanamaz");
+                        return;
+                    }
+                }
+            }
+            g_cfgPtr->btnVolUpPin = static_cast<uint8_t>(vu);
+            g_cfgPtr->btnVolDownPin = static_cast<uint8_t>(vd);
+            g_cfgPtr->btnPttPin = static_cast<uint8_t>(pt);
+            saveConfig(*g_cfgPtr);
+            g_pending = {WebActionType::BUTTONS_UPDATED, 0};
+            g_web.send(200, "text/plain", "OK");
+        });
+        g_web.on("/api/hourly", HTTP_POST, []() {
+            if (!g_cfgPtr) return;
+            if (g_web.hasArg("test")) {
+                g_pending = {WebActionType::TRIGGER_HOURLY_TEST, 0};
+                g_web.send(200, "text/plain", "OK");
+                return;
+            }
+            JsonDocument d;
+            if (deserializeJson(d, g_web.arg("plain"))) {
+                g_web.send(400, "text/plain", "Bad JSON");
+                return;
+            }
+            g_cfgPtr->hourlyChimeEnabled = d["en"] | g_cfgPtr->hourlyChimeEnabled;
+            g_cfgPtr->hourlyStartHour = static_cast<uint8_t>(d["s"] | g_cfgPtr->hourlyStartHour) % 24;
+            g_cfgPtr->hourlyEndHour = static_cast<uint8_t>(d["e"] | g_cfgPtr->hourlyEndHour) % 24;
+            saveConfig(*g_cfgPtr);
+            g_pending = {WebActionType::CONFIG_UPDATED, 0};
+            g_web.send(200, "text/plain", "OK");
+        });
+        g_web.on("/api/briefing", HTTP_POST, []() {
+            g_pending = {WebActionType::TRIGGER_BRIEFING, 0};
+            g_web.send(200, "text/plain", "OK");
+        });
+        g_web.on("/api/ai/ask", HTTP_POST, []() {
+            JsonDocument d;
+            if (deserializeJson(d, g_web.arg("plain"))) {
+                g_web.send(400, "text/plain", "Bad JSON");
+                return;
+            }
+            const char* txt = d["text"] | "";
+            if (!txt[0]) {
+                g_web.send(400, "text/plain", "Metin boş");
+                return;
+            }
+            if (!aiAskText(txt)) {
+                g_web.send(409, "text/plain", "AI şu an meşgul");
+                return;
+            }
+            g_web.send(200, "text/plain", "OK");
+        });
+#endif
 #ifdef ESP_MUSE_PROTO
         auto handleMicTest = []() {
             MicTestResult res{};
@@ -1158,6 +1390,8 @@ void webUiStop() {
 }
 
 void webUiSetActivePage(PageId page) { g_activePage = page; }
+
+void webUiSetRinging(int8_t alarmIdx) { g_ringingAlarm = alarmIdx; }
 
 void webUiLoop() {
     if (g_started) {
