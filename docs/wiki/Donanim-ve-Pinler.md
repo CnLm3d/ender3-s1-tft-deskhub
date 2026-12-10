@@ -8,7 +8,7 @@
 
 | Ekran / Modül | İşlev | ESP MUSE Proto Pini | Not |
 |:---|:---|:---:|:---|
-| **10-Pin IDC `VCC` / `GND`** | Güç & Ortak Şase | `5V / VBUS` & `GND` | Ortak toprak tüm çevresel modüllerle birleşmelidir |
+| **10-Pin IDC `VCC` / `GND`** | Güç & Ortak Şase | `5V / VBUS` *(12V→5V reg.)* & `GND` | Ekran `5V` veya `12V` *(önerilen: `12V` ekran + `5V` regülatör; ortak şase şart)* |
 | **10-Pin IDC `TX` → Kart `RX`** | Ekran UART Çıkışı | **`GPIO 36`** (`RX2` input) | `921600` baud USART HMI X2 |
 | **10-Pin IDC `RX` ← Kart `TX`** | Ekran UART Girişi | **`GPIO 4`** (`TX2`) | Çapraz bağlantı |
 | **10-Pin IDC `A` / `B` / `ENT`** | Rotary Encoder | **`GPIO 18`** / **`GPIO 19`** / **`GPIO 32`** | `TJC_ENCODER_REVERSE=0` |
@@ -42,7 +42,16 @@ Sokete arkadan, çentik yukarı bakacak şekilde bakıldığında 2 sıra × 5 p
 
 ![Bağlantı Şeması](../../docs/media/wiring_diagram.png)
 
+## 3. Güç Beslemesi Uyarısı: 12V Ekran Girişi & 5V Regülatör (Boot-Loop Çözümü)
+
+- **Sorun (`5V` Adaptörde Açılış Döngüsü):** Zayıf `5V` adaptörlerde veya ince kablolarda Ender 3 S1 ekranı açılışta anlık akım çektiğinde `5V` hattı çökebilir ve ekran sürekli yeniden başlar / beyaz ekranda kalır.
+- **Kararlı Mimari:** `12V` adaptörden doğrudan ekranın **`VCC` (`VIN`)** pinine **`+12V`** verin; aynı `12V` adaptörü harici bir **`5V` voltaj regülatöründen (`LM2596` / `MP1584`)** geçirerek **ESP MUSE Proto / ESP32 (`5V/VIN`)** ve **WS2812B LED**'leri **`+5V`** ile besleyin (ortak `GND` bağlı kalır).
+- **Donanım Ön Kontrolü:** Kartın arkasında **`VCC=5-12V`** silkscreen yazısı ve 10-Pin IDC soketin **sol üstündeki voltaj düşürücü (Buck IC + bobin + diyot) bölgesi** mutlaka lehimli/dolu olmalıdır. Parçalar boşsa `+12V` vermeyin; ESP ve LED pinlerine ise hiçbir durumda `12V` bağlamayın.
+
+![12V Besleme ve Voltaj Düşürücü Rehberi](../../docs/media/s1_power_12v_guide.png)
+
 ## Sorun Giderme
+- **Ekran `5V` ile açılışta sürekli resetleniyor / döngüye giriyorsa:** `5V` hat voltaj düşümü yaşanıyordur. Ekran arka yüzündeki voltaj düşürücü bölgesi doluysa ekrana **`12V`**, ESP/LED için araya **`5V` DC-DC regülatör** bağlayın.
 - **Ekranda sadece siyah/beyaz arka plan veya çizim yoksa:** `TX/RX` kablolarının çapraz olduğunu (`MUSE Proto`: ekran TX=`GPIO 36`, ekran RX=`GPIO 4`; `DevKit`: `GPIO 16/17`) ve ekranın `.tft` ile güncellendiğini doğrulayın.
 - **Döner düğme ters yöne gidiyorsa:** `include/config.h` içindeki `TJC_ENCODER_REVERSE` değerini (`0` / `1`) değiştirin veya `muse_proto_ender3s1` derleme bayrağını kullanın.
 - **Türkçe karakterler `?` görünüyorsa:** `.tft` derlenirken proje kodlaması `utf-8` ve fontlarda `01+02+03` (`384` karakter) seçili olmalıdır.

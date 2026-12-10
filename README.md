@@ -40,7 +40,7 @@ Creality **Ender 3 S1** yazıcılardan çıkan **4.3" `480×272` (`TJC4827X243_0
 
 | Pin / İşlev | ESP MUSE Proto Pini | Karşı Taraf / Not |
 |:---|:---:|:---|
-| **Ekran Güç (`VCC` / `GND`)** | `5V / VBUS` & `GND` | Ender 3 S1 10-Pin IDC `VCC` & `GND` (Ortak şase şarttır) |
+| **Ekran Güç (`VCC` / `GND`)** | `5V / VBUS` *(veya 12V→5V reg.)* & `GND` | Ender 3 S1 `VCC`: `5V` veya **`12V`** *(önerilen: `12V` ekran + `5V` regülatör; ortak `GND` şart)* |
 | **Ekran UART TX (`Ekran RX`)** | **`GPIO 4`** (`TX2`) | 10-Pin IDC `RX` pini (`921600` baud çapraz bağlantı) |
 | **Ekran UART RX (`Ekran TX`)** | **`GPIO 36`** (`RX2` — input-only) | 10-Pin IDC `TX` pini |
 | **Rotary Encoder `A` / `B`** | **`GPIO 18`** / **`GPIO 19`** | 10-Pin IDC `A` & `B` pinleri (`TJC_ENCODER_REVERSE=0`) |
@@ -55,6 +55,20 @@ Creality **Ender 3 S1** yazıcılardan çıkan **4.3" `480×272` (`TJC4827X243_0
 
 ---
 
+### ⚡ Kritik Güç Beslemesi Uyarısı: 5V Açılış Döngüsü & 12V + 5V Regülatör Çözümü
+
+> [!WARNING]
+> **Ekran açılışta sürekli reset / beyaz ekran döngüsüne giriyorsa (Voltage Drop / Boot-Loop):**
+> - Zayıf `5V` adaptörlerde veya ince USB/jumper kablolarda Ender 3 S1 ekranı açılış anında anlık yüksek akım çektiğinde `5V` hattı düşüp ekranı **açılış döngüsüne** sokabilir.
+> - **Kararlı Çözüm (`12V` + `5V` Regülatör):** Tek bir **`12V` adaptörden** besleme yapın:
+>   1. **`+12V`** hattını **doğrudan** Ender 3 S1 ekranın 10-Pin IDC **`VCC`** girişine verin.
+>   2. **`+12V`** çıkışının bir kolunu da harici bir **`5V` voltaj regülatörüne** (`LM2596` / `MP1584` vb. DC-DC buck) bağlayıp temiz **`+5V`** çıkışıyla **ESP MUSE Proto / ESP32 (`5V / VIN`)** ve **WS2812B LED** şeridini besleyin; **tüm `GND` (şase) hatlarını birleştirin**.
+> - **ÖNEMLİ KONTROL (`Yanma Riski`):** `+12V` vermeden önce ekran arka PCB'sinde **`VCC=5-12V`** yazısını ve 10-Pin soketin **sol üstündeki voltaj düşürücü (Buck entegre + bobin + diyot) parçalarının lehimli olduğunu** mutlaka doğrulayın. Bazı klon/revizyon kartlarda bu bölge boş olabilir — boşsa kesinlikle `12V` vermeyin! Ayrıca **ESP MUSE Proto, ESP32 ve WS2812B LED'lere ASLA `+12V` bağlamayın.**
+
+![Ender 3 S1 12V Besleme ve Voltaj Düşürücü Bölgesi](docs/media/s1_power_12v_guide.png)
+
+---
+
 ### 2. Klasik Platform: ESP32 DevKit + Opsiyonel PCM5102A (`esp32dev_ender3s1`)
 
 Standart 30/38-pin **ESP32 DevKit** kullanan kurulumlar tam destekle devam etmektedir. Ender 3 S1 ekranın arka yüzündeki **2×5 10-Pin IDC** soket doğrudan bağlanır:
@@ -63,7 +77,7 @@ Standart 30/38-pin **ESP32 DevKit** kullanan kurulumlar tam destekle devam etmek
 
 | Ekran 10-Pin IDC | İşlev | ESP32 DevKit Pini | Not |
 |:---:|:---|:---:|:---|
-| **`VCC`** / **`GND`** | Besleme | **`VIN` / `5V`** & **`GND`** | Ekran regülatörü `5–12V` destekler |
+| **`VCC`** / **`GND`** | Besleme | **`VIN` / `5V`** & **`GND`** | Ekran regülatörü lehimliyse `5–12V` *(önerilen: `12V` ekran + `5V` regülatör)* |
 | **`TX`** / **`RX`** | UART2 (`921600` Baud) | **`GPIO 16` (`RX2`)** / **`GPIO 17` (`TX2`)** | Çapraz bağlantı (`TX ↔ RX2`, `RX ↔ TX2`) |
 | **`A`** / **`B`** / **`ENT`** | Rotary Encoder | **`GPIO 18`** / **`GPIO 19`** / **`GPIO 23`** | `IRAM_ATTR` kesmeli okuma |
 | **`BEEP`** | Dahili Buzzer | **`GPIO 27`** | Tuş sesi + alarm tonu |
