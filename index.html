@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ender 3 S1 TFT DeskHub v1.0.0 Wiki • Devre Kurulumu &amp; USB Web Flasher</title>
+<title>Ender 3 S1 TFT DeskHub v2.0.0 Wiki • ESP MUSE Proto &amp; USB Web Flasher</title>
 <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
 <style>
   :root{--bg:#090c12;--side:#0f141e;--card:#141a26;--in:#0c1018;--bd:#263044;--acc:#3893ff;--amb:#ffa400;--ok:#2dd264;--err:#fa3e3e;--gold:#f2c448;--cyan:#24e6ff;--pur:#a870ff;--tx:#f5f7fa;--mu:#8e99ad;}
@@ -12,13 +12,13 @@
   html{scroll-behavior:smooth}
   body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.58;transition:background .2s,color .2s;}
   a{color:var(--acc);text-decoration:none} a:hover{text-decoration:underline}
-  .layout{display:grid;grid-template-columns:270px 1fr;min-height:100vh;}
+  .layout{display:grid;grid-template-columns:278px 1fr;min-height:100vh;}
   aside{position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--side);border-right:1px solid var(--bd);padding:20px 16px;display:flex;flex-direction:column;gap:14px;}
   .brand{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:12px;border-bottom:1px solid var(--bd);}
   .brand h1{margin:0;font-size:16.5px;color:var(--acc);}
   .ver{font-size:11px;font-weight:700;padding:3px 8px;border-radius:99px;background:rgba(45,210,100,.14);color:var(--ok);border:1px solid var(--ok);}
   nav{display:flex;flex-direction:column;gap:4px;}
-  nav a{padding:9px 12px;border-radius:9px;color:var(--tx);font-size:13.5px;font-weight:600;border:1px solid transparent;}
+  nav a{padding:8px 12px;border-radius:9px;color:var(--tx);font-size:13.2px;font-weight:600;border:1px solid transparent;}
   nav a:hover{background:var(--in);border-color:var(--bd);text-decoration:none}
   .side-actions{margin-top:auto;display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--bd);}
   main{padding:26px 34px 64px;max-width:1160px;width:100%;margin:0 auto;}
@@ -34,9 +34,11 @@
   .btn.ok{background:var(--ok);border-color:var(--ok);color:#06170b;}
   .btn.amb{border-color:var(--amb);color:var(--amb);}
   img{max-width:100%;height:auto;border-radius:12px;border:1px solid var(--bd);display:block;}
-  .board-card{background:var(--in);border:2px solid var(--ok);border-radius:13px;padding:16px;box-shadow:0 0 0 1px rgba(45,210,100,.25);}
+  .board-card{background:var(--in);border:2px solid var(--cyan);border-radius:13px;padding:16px;box-shadow:0 0 0 1px rgba(36,230,255,.22);}
+  .board-card.alt{border-color:var(--ok);box-shadow:0 0 0 1px rgba(45,210,100,.22);}
   .tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px;background:rgba(56,147,255,.15);color:var(--acc);margin-bottom:6px;}
-  .flash-panel{margin-top:16px;background:var(--in);border:1px solid var(--bd);border-radius:14px;padding:18px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;}
+  .tag.flag{background:rgba(36,230,255,.16);color:var(--cyan);}
+  .flash-panel{margin-top:14px;background:var(--in);border:1px solid var(--bd);border-radius:14px;padding:18px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;}
   esp-web-install-button{--esp-tools-button-color:#2dd264;--esp-tools-button-text-color:#06170b;--esp-tools-button-border-radius:10px;}
   .warn-box{margin-top:14px;padding:12px 14px;border-radius:10px;background:rgba(255,164,0,.1);border:1px solid var(--amb);font-size:13px;}
   /* Interactive Circuit Animator */
@@ -68,29 +70,47 @@
   <aside>
     <div class="brand">
       <h1>Ender 3 S1 DeskHub</h1>
-      <span class="ver">v1.0.0 Wiki</span>
+      <span class="ver">v2.0.0 Wiki</span>
     </div>
     <nav>
-      <a href="#genel">🏠 Genel Bakış</a>
-      <a href="#flasher">🚀 USB Web Flasher</a>
-      <a href="#devre">⚡ İnteraktif Devre Kurulumu</a>
+      <a href="#genel">🏠 Genel Bakış (v2.0.0)</a>
+      <a href="#flasher">🚀 USB Web Flasher (MUSE &amp; DevKit)</a>
+      <a href="#muse">🎙️ ESP MUSE Proto v1.5 &amp; AI</a>
+      <a href="#devre">⚡ DevKit İnteraktif Kablolama</a>
       <a href="#pinler">🔌 PCB Pinout &amp; Tablolar</a>
-      <a href="#encoder">🎛️ Encoder Kontrolleri</a>
-      <a href="#gelistirme">🛠️ Geliştirme Süreci (DWIN→X2)</a>
+      <a href="#encoder">🎛️ Encoder &amp; Harici Butonlar</a>
+      <a href="#gelistirme">🛠️ Geliştirme Süreci (DWIN→v2.0)</a>
       <a href="#tft">💾 Hazır .tft &amp; SSS</a>
-      <a href="#kasa">📦 3D Baskı Kasa (STL)</a>
+      <a href="#kasa">📦 3D Kasa &amp; Buton Kaidesi</a>
     </nav>
     <div class="side-actions">
       <button class="btn" id="themeBtn" onclick="toggleTheme()">☀️ Aydınlık / Karanlık</button>
       <a class="btn pri" href="https://github.com/CnLm3d/ender3-s1-tft-deskhub" target="_blank">GitHub Deposu</a>
-      <a class="btn amb" href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/tag/v1.0.0" target="_blank">v1.0.0 Releases (.bin)</a>
+      <a class="btn amb" href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/tag/v2.0.0" target="_blank">v2.0.0 Releases (.bin)</a>
     </div>
   </aside>
 
   <main>
     <section id="genel">
-      <h2>🏠 Ender 3 S1 TFT DeskHub v1.0.0 Wiki &amp; Kurulum Merkezi</h2>
-      <p class="lead">Creality Ender 3 S1 yazıcının <strong>4.3" TJC4827X243_011N (P04) 480×272</strong> rotary encoder'lı ekran modülünü, özel <strong>921600 baud USART HMI X2</strong> protokolü ile <strong>5 Saat Teması</strong>, <strong>Hava/Piyasa/Dünya/Haber</strong>, <strong>3 Alarm</strong>, <strong>PCM5102A MP3 İnternet Radyosu</strong>, <strong>1–60 WS2812B (16 WLED efekti)</strong> ve <strong>GitHub OTA</strong> destekli masaüstü istasyonuna çeviren tam proje.</p>
+      <h2>🏠 Ender 3 S1 TFT DeskHub v2.0.0 Wiki &amp; Kurulum Merkezi</h2>
+      <p class="lead">Creality Ender 3 S1 yazıcının <strong>4.3" TJC4827X243_011N (P04) 480×272</strong> rotary encoder'lı ekranını, özel <strong>921600 baud USART HMI X2</strong> protokolü ile <strong>RaspiAudio ESP MUSE Proto v1.5</strong> (amiral gemisi) veya <strong>ESP32 DevKit</strong> üzerinde <strong>AI Sesli Asistan (OpenAI + Gemini TTS)</strong>, <strong>MP3 Radyo + Stereo dBFS WLED VU</strong>, <strong>Çoklu Wi-Fi (`6` ağ)</strong>, <strong>Konuşan Saat / Radyo Brifing Alarmı</strong> ve <strong>iOS/Android Expo Mobil Uygulamalı</strong> akıllı masaüstü istasyonuna dönüştüren açık kaynak proje.</p>
+      <div class="grid3" style="margin-bottom:14px;">
+        <div class="box">
+          <span class="tag flag">AMİRAL GEMİSİ</span>
+          <strong>ESP MUSE Proto v1.5</strong>
+          <div style="font-size:13px;color:var(--mu);margin-top:4px;">PSRAM, dahili MAX98357A amfi/hoparlör, I2S MEMS mikrofon, NeoPixel + harici WLED (`GPIO 27`) ve 3 harici buton desteği tek kartta.</div>
+        </div>
+        <div class="box">
+          <span class="tag">SESLİ YAPAY ZEKA &amp; BRİFİNG</span>
+          <strong>OpenAI + Gemini Flash/TTS</strong>
+          <div style="font-size:13px;color:var(--mu);margin-top:4px;">Bas-konuş soru sor, sesli &amp; yazılı cevap al, sesle radyo/alarm/LED yönet. Alarm kapatınca <code>%70</code> sesle günlük brifing!</div>
+        </div>
+        <div class="box">
+          <span class="tag">MOBİL &amp; ÇOKLU WI-FI</span>
+          <strong>Expo iOS/Android + 6 Ağ</strong>
+          <div style="font-size:13px;color:var(--mu);margin-top:4px;">Telefondan bas-konuş sesli komut (<code>/api/ai/audio</code>), <code>6</code> kayıtlı Wi-Fi arası RSSI otomatik geçişi ve Tasarım A 3D buton kaidesi.</div>
+        </div>
+      </div>
       <img src="media/clock_themes_all.png" alt="5 Farklı Saat Teması">
       <div class="grid3" style="margin-top:14px;">
         <div class="box"><img src="media/anim_flip_clock.gif" alt="Yaprak Saat"><div style="text-align:center;font-size:12px;margin-top:6px;font-weight:700;">Yaprak Saat (8-Adım Mekanik)</div></div>
@@ -103,43 +123,105 @@
     </section>
 
     <section id="flasher">
-      <h2>🚀 Tek Tıkla Tarayıcıdan ESP32 Firmware Yükle (WebSerial USB)</h2>
-      <p class="lead">PlatformIO veya Arduino IDE kurmadan, <strong>Google Chrome</strong> veya <strong>Microsoft Edge</strong> üzerinden ESP32 DevKit kartınızı USB kablosuyla bağlayıp doğrudan yazın.</p>
+      <h2>🚀 Tek Tıkla Tarayıcıdan Firmware Yükle (`v2.0.0` WebSerial USB)</h2>
+      <p class="lead">PlatformIO kurmadan <strong>Google Chrome</strong> veya <strong>Microsoft Edge</strong> üzerinden kartınızı USB kablosuyla bağlayıp doğrudan yazın (Bootloader + Partition + Application <code>@ 0x0</code>):</p>
 
-      <div class="board-card">
-        <span class="tag">ENDER 3 S1 • TJC4827X243_011N (480×272)</span>
-        <div style="font-weight:800;font-size:16px;">ESP32 DevKit + Ender 3 S1 Ekranı (`esp32dev_ender3s1` v1.0.0)</div>
-        <div style="font-size:13px;color:var(--mu);margin-top:4px;">UART2 `921600` baud (GPIO 16/17) • Rotary Encoder (GPIO 18/19/23) • Buzzer (GPIO 27) • PCM5102A DAC (GPIO 26/25/22) • WS2812B LED (GPIO 4) • Wi-Fi + GitHub OTA</div>
+      <div class="grid2">
+        <div class="board-card">
+          <span class="tag flag">ÖNERİLEN • AMİRAL GEMİSİ (`v2.0.0`)</span>
+          <div style="font-weight:800;font-size:16px;">RaspiAudio ESP MUSE Proto v1.5 (<code>muse_proto_ender3s1</code>)</div>
+          <div style="font-size:12.8px;color:var(--mu);margin:6px 0 12px;">ESP32-WROVER PSRAM • Ekran UART (`GPIO 36/4`) • Encoder (`18/19/32`) • Dahili MAX98357A Amfi &amp; Mic (`35`) • Harici WLED (`GPIO 27`) • Harici Butonlar (`14/13/0`) • AI TTS</div>
+          <esp-web-install-button manifest="manifest_muse_proto.json">
+            <button slot="activate" class="btn ok">🎙️ MUSE Proto v2.0.0 USB Yükle</button>
+            <span slot="unsupported" style="color:var(--err);font-size:12.5px;font-weight:700;">Chrome veya Edge kullanın (WebSerial).</span>
+            <span slot="not-allowed" style="color:var(--err);font-size:12.5px;font-weight:700;">HTTPS/WebSerial izni gerekli.</span>
+          </esp-web-install-button>
+          <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
+            <a class="btn amb" href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/download/v2.0.0/esp32_deskhub_v2.0.0_muse_proto_ender3s1_tjc_OTA.bin">MUSE Proto OTA .bin</a>
+          </div>
+        </div>
+
+        <div class="board-card alt">
+          <span class="tag">KLASİK HEDEF (`v2.0.0`)</span>
+          <div style="font-weight:800;font-size:16px;">ESP32 DevKit + PCM5102A (<code>esp32dev_ender3s1</code>)</div>
+          <div style="font-size:12.8px;color:var(--mu);margin:6px 0 12px;">UART2 `921600` (`GPIO 16/17`) • Encoder (`18/19/23`) • Buzzer (`27`) • PCM5102A DAC (`26/25/22`) • WS2812B LED (`GPIO 4`) • Çoklu Wi-Fi + Mobil API + AI</div>
+          <esp-web-install-button manifest="manifest_ender3s1.json">
+            <button slot="activate" class="btn ok">🚀 ESP32 DevKit v2.0.0 USB Yükle</button>
+            <span slot="unsupported" style="color:var(--err);font-size:12.5px;font-weight:700;">Chrome veya Edge kullanın (WebSerial).</span>
+            <span slot="not-allowed" style="color:var(--err);font-size:12.5px;font-weight:700;">HTTPS/WebSerial izni gerekli.</span>
+          </esp-web-install-button>
+          <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
+            <a class="btn amb" href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/download/v2.0.0/esp32_deskhub_v2.0.0_esp32dev_ender3s1_tjc_OTA.bin">DevKit OTA .bin</a>
+          </div>
+        </div>
       </div>
 
       <div class="flash-panel">
         <div>
-          <div style="font-weight:800;font-size:15px;">Tam USB İmajı: `esp32_deskhub_v1.0.0_esp32dev_ender3s1_tjc_FULL_USB_0x0.bin`</div>
-          <div style="font-size:12.5px;color:var(--mu);margin-top:3px;">Bootloader + Partition + Application (`@ 0x0`) • Chrome / Edge WebSerial gerektirir.</div>
+          <div style="font-weight:800;font-size:15px;">Ortak Ekran Yazılımı &amp; 3D Baskı Dosyaları (`v2.0.0`)</div>
+          <div style="font-size:12.5px;color:var(--mu);margin-top:3px;">Ekran <code>.tft</code> dosyası her iki kart için ortaktır; ilk kurulumda MicroSD ile 1 kez yüklenir.</div>
         </div>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-          <esp-web-install-button manifest="manifest_ender3s1.json">
-            <button slot="activate" class="btn ok">🚀 USB ile Tarayıcıdan Yükle</button>
-            <span slot="unsupported" style="color:var(--err);font-size:13px;font-weight:700;">Bu tarayıcı WebSerial desteklemiyor — Chrome veya Edge kullanın.</span>
-            <span slot="not-allowed" style="color:var(--err);font-size:13px;font-weight:700;">HTTPS/WebSerial izni gerekli.</span>
-          </esp-web-install-button>
-          <a class="btn ok" href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/download/v1.0.0/deskhub.tft">deskhub.tft İndir (513 KB)</a>
-          <a class="btn amb" href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/download/v1.0.0/esp32_deskhub_v1.0.0_esp32dev_ender3s1_tjc_OTA.bin">OTA .bin İndir</a>
-          <a class="btn pri" href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/download/v1.0.0/ender3_s1_deskhub_enclosure_stl_v1.0.0.zip">3D Kasa (.stl zip)</a>
+          <a class="btn ok" href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/download/v2.0.0/deskhub.tft">deskhub.tft İndir (513 KB)</a>
+          <a class="btn pri" href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/download/v2.0.0/ender3_s1_deskhub_enclosure_and_button_pod_stl_v2.0.0.zip">3D Kasa + Buton Kaidesi (.stl zip)</a>
+          <a class="btn" href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/tag/v2.0.0" target="_blank">Tüm v2.0.0 Dosyaları</a>
         </div>
       </div>
 
       <div class="warn-box">
         <strong>Yükleme İpuçları:</strong>
         1) Veri aktarım destekli USB kablosu kullanın.
-        2) Windows'ta port görünmüyorsa CH340/CP2102 sürücüsünü kurun; bağlantı sırasında ESP32 <code>BOOT</code> tuşuna 1 sn basmak gerekebilir.
-        3) Ekran ilk kurulumda SD kart ile <code>.tft</code> güncellemesi gerektirir (<a href="#tft">bkz. Özel .tft Rehberi</a>).
+        2) Windows'ta port görünmüyorsa CH340/CP2102 sürücüsünü kurun; bağlantı sırasında kart üzerindeki <code>BOOT</code> tuşuna 1 sn basmak gerekebilir.
+        3) Ekran ilk kurulumda SD kart ile <code>deskhub.tft</code> güncellemesi gerektirir (<a href="#tft">bkz. Özel .tft Rehberi</a>).
+      </div>
+    </section>
+
+    <section id="muse">
+      <h2>🎙️ RaspiAudio ESP MUSE Proto v1.5 — Bağlantı Şeması, AI &amp; Mobil Ekosistem</h2>
+      <p class="lead">ESP MUSE Proto kartında hoparlör/amfi (<code>MAX98357A</code>), MEMS mikrofon (<code>GPIO 35</code>) ve NeoPixel (<code>GPIO 22</code>) kart üstünde dahili geldiği için kablolama yalnızca ekran, rotary encoder, harici WLED ve isteğe bağlı `3` butondan ibarettir.</p>
+      <div class="grid2">
+        <div class="box">
+          <h3>ESP MUSE Proto v1.5 Pinout Şeması</h3>
+          <img src="media/muse_proto_v15_pinout.png" alt="ESP MUSE Proto v1.5 Pinout">
+        </div>
+        <div class="box">
+          <h3>Harici WLED Şerit Bağlantısı (GPIO 27)</h3>
+          <img src="media/muse_proto_v15_wled.png" alt="MUSE Proto Harici WLED">
+        </div>
+      </div>
+
+      <h3 style="margin-top:18px;">ESP MUSE Proto v1.5 Tam Pin Tablosu</h3>
+      <table>
+        <thead><tr><th>Bağlanan Bileşen</th><th>Modül / IDC Pini</th><th>ESP MUSE Proto Pini</th><th>Açıklama</th></tr></thead>
+        <tbody>
+          <tr><td>Ender 3 S1 Ekran Güç</td><td><code>VCC</code> / <code>GND</code></td><td><code>5V (VBUS)</code> / <code>GND</code></td><td>Ortak şase tüm çevresel donanımla birleşir</td></tr>
+          <tr><td>Ender 3 S1 UART</td><td><code>TX</code> → <code>RX</code></td><td><code>GPIO 36 (RX2)</code> / <code>GPIO 4 (TX2)</code></td><td>Çapraz bağlantı, <code>9600 → 921600</code> oto baud</td></tr>
+          <tr><td>Rotary Encoder</td><td><code>A</code> / <code>B</code> / <code>ENT</code></td><td><code>GPIO 18</code> / <code>GPIO 19</code> / <code>GPIO 32</code></td><td><code>TJC_ENCODER_REVERSE=0</code> (Web UI'dan çevrilebilir)</td></tr>
+          <tr><td>Harici WS2812B LED</td><td><code>DIN</code> (`330Ω` önerili)</td><td><code>GPIO 27</code> <em>(Web UI ayarlı)</em></td><td>16–60 LED • Radyoda oto stereo dBFS VU, boşta son efekt</td></tr>
+          <tr><td>Harici Butonlar (Ops.)</td><td><code>VOL+</code> / <code>VOL−</code> / <code>AI PTT</code></td><td><code>GPIO 14</code> / <code>GPIO 13</code> / <code>GPIO 0</code></td><td>Aktif LOW (`GND`'ye çeker); 3D buton kaidesi ile tam uyumlu</td></tr>
+          <tr><td>Kart İçi Sabitler</td><td>I2S Amp / Mic / NeoPixel / Bat</td><td><code>5,25,26,21,23</code> / <code>35</code> / <code>22</code> / <code>33</code></td><td>Yazılımda sabit tanımlıdır, harici kablo gerekmez</td></tr>
+        </tbody>
+      </table>
+
+      <div class="grid3" style="margin-top:14px;">
+        <div class="box">
+          <h3>🤖 OpenAI &amp; Gemini Sesli AI</h3>
+          <p style="font-size:13px;">Gemini <code>v1beta/models</code> listesini tarayıp aktif Flash &amp; Flash-TTS modellerini otomatik bulur; OpenAI + Gemini seçenekleri hem ekranda yazılı özet hem I2S hoparlörden TTS ses verir. Sesli komutla radyo kanalı/ses/alarm/WLED değiştirilebilir.</p>
+        </div>
+        <div class="box">
+          <h3>📱 Expo iOS &amp; Android Uygulaması</h3>
+          <p style="font-size:13px;">Depodaki <code>mobile/</code> klasöründen <code>npx expo start</code> ile çalıştırılır. Yerel ağda canlı panel, radyo, WLED, 6 ağlı Wi-Fi yöneticisi, <code>dim=</code> parlaklık ve telefon mikrofonundan <code>POST /api/ai/audio</code> bas-konuş sunar.</p>
+        </div>
+        <div class="box">
+          <h3>⏰ Radyo Alarm, Brifing &amp; Saat</h3>
+          <p style="font-size:13px;">Her alarm kendi seçili radyo kanalını çalabilir (<code>%20 → %100</code> <code>120 sn</code> fade-in). Alarm durdurulunca <code>%70</code> seste günlük hava/piyasa/haber brifingi okunur; seçili saatlerde saat başı anons yapar.</p>
+        </div>
       </div>
     </section>
 
     <section id="devre">
-      <h2>⚡ İnteraktif Devre Kurulumu (Adım Adım Kablolama)</h2>
-      <p class="lead">Adımlara tıklayarak hangi kabloların nereye bağlandığını canlı animasyonla izleyin:</p>
+      <h2>⚡ Klasik ESP32 DevKit İnteraktif Devre Kurulumu (Adım Adım Kablolama)</h2>
+      <p class="lead">Standart <strong>ESP32 DevKit V1</strong> kullanıyorsanız adımlara tıklayarak hangi kabloların nereye bağlandığını canlı animasyonla izleyin:</p>
       <div class="step-pills">
         <button class="spill on" id="sp0" onclick="setStep(0)">1. 5V / GND Güç</button>
         <button class="spill" id="sp1" onclick="setStep(1)">2. UART 921600 (TX/RX)</button>
@@ -255,15 +337,15 @@
     </section>
 
     <section id="pinler">
-      <h2>🔌 PCB Pinout ve Bağlantı Tabloları</h2>
+      <h2>🔌 Ender 3 S1 Arka Kart PCB Pinout &amp; DevKit Tablosu</h2>
       <p class="lead">Ender 3 S1 arka kartı (<code>TJC4827X243_011_P04</code>) üzerindeki 2×5 10-pin IDC soket, MicroSD yuvası ve dahili buzzer haritası:</p>
       <img src="media/pcb_back_pinout.png" alt="Ender 3 S1 PCB Pinout">
       <div style="margin-top:14px;">
         <img src="media/wiring_diagram.png" alt="Sistem Bağlantı Şeması">
       </div>
-      <h3 style="margin-top:18px;">Tam Pin Eşleme Tablosu</h3>
+      <h3 style="margin-top:18px;">Klasik ESP32 DevKit Pin Eşleme Tablosu</h3>
       <table>
-        <thead><tr><th>Kaynak</th><th>Pin</th><th>ESP32 GPIO</th><th>Açıklama</th></tr></thead>
+        <thead><tr><th>Kaynak</th><th>Pin</th><th>ESP32 DevKit GPIO</th><th>Açıklama</th></tr></thead>
         <tbody>
           <tr><td>Ekran 10-Pin IDC</td><td><code>VCC</code> / <code>GND</code></td><td><code>VIN (5V)</code> / <code>GND</code></td><td>Ekran beslemesi (`5–12V` destekli)</td></tr>
           <tr><td>Ekran UART</td><td><code>TX</code> → <code>RX</code></td><td><code>GPIO 16 (RX2)</code> / <code>GPIO 17 (TX2)</code></td><td>Çapraz UART (`9600 → 921600` oto baud)</td></tr>
@@ -276,82 +358,95 @@
     </section>
 
     <section id="encoder">
-      <h2>🎛️ Rotary Encoder Kontrol Kılavuzu</h2>
-      <p class="lead">Döner düğme tek elde tam kontrol sunar. <strong>Alarm, Haber ve Radyo</strong> sayfalarında sayfa değiştirmeyi kilitlememek için özel <strong>Tek Tık → AKTİF</strong> sistemi kullanılır:</p>
+      <h2>🎛️ Rotary Encoder &amp; Harici Buton Kılavuzu</h2>
+      <p class="lead">Döner düğme tek elde tam kontrol sunar; <code>v2.0.0</code> ile AI ekranı ve `3` harici buton (`VOL+`, `VOL−`, `AI PTT`) eklendi:</p>
       <table>
-        <thead><tr><th>Sayfa</th><th>Çevir</th><th>Tek Tık</th><th>Çift Tık</th><th>Basılı Tut + Sola</th><th>Uzun Bas</th></tr></thead>
+        <thead><tr><th>Sayfa / Donanım</th><th>Çevir / Bas</th><th>Tek Tık</th><th>Çift Tık</th><th>Basılı Tut + Sola</th><th>Uzun Bas</th></tr></thead>
         <tbody>
           <tr><td><strong>Saat / Hava / Piyasa / Dünya</strong></td><td>Sayfa Değiş</td><td>Saat: Tema • Hava: 24s • Piyasa: Yenile</td><td>Saat: Gece • Piyasa: Satır</td><td>—</td><td>Ana Menü</td></tr>
           <tr><td><strong>Alarm / Haber / Radyo</strong> (Pasif)</td><td>Sayfa Değiş</td><td><strong>Kontrolü Aç (<code>AKTİF</code>)</strong></td><td>—</td><td>—</td><td>Ana Menü</td></tr>
-          <tr><td><strong>Alarmlar</strong> (<code>AKTİF</code>)</td><td>Alarm Seç</td><td>Aç / Kapa</td><td>Alarm Düzenle</td><td><strong>Kontrolden Çık</strong></td><td>Ana Menü</td></tr>
-          <tr><td><strong>Haberler</strong> (<code>AKTİF</code>)</td><td>Haber Gez</td><td>Kategori Değiş</td><td>Yenile</td><td><strong>Kontrolden Çık</strong></td><td>Ana Menü</td></tr>
+          <tr><td><strong>Alarmlar / Haberler</strong> (<code>AKTİF</code>)</td><td>Seç / Gez</td><td>Aç-Kapa / Kategori</td><td>Düzenle / Yenile</td><td><strong>Kontrolden Çık</strong></td><td>Ana Menü</td></tr>
           <tr><td><strong>Radyo</strong> (<code>AKTİF</code>)</td><td>Kanal / Ses</td><td>Çal / Durdur</td><td>Ses Modu Aç/Kapa</td><td><strong>Kontrolden Çık</strong></td><td>Ana Menü</td></tr>
+          <tr><td><strong>AI Sesli Asistan Sayfası</strong></td><td>—</td><td><strong>Basılı Tutup Konuş</strong></td><td>—</td><td><strong>Ana Ekrana Çık</strong></td><td>Ana Menü</td></tr>
+          <tr><td><strong>Harici 3 Buton</strong> (Global)</td><td>—</td><td><code>GPIO 14</code>: Ses + • <code>GPIO 13</code>: Ses −</td><td>Basılı Tutunca Seri Artış/Azalış</td><td>—</td><td><code>GPIO 0</code>: Her Ekrandan AI Bas-Konuş</td></tr>
         </tbody>
       </table>
     </section>
 
     <section id="gelistirme">
-      <h2>🛠️ Geliştirme Süreci: Stok DWIN → 921600 Baud USART HMI X2</h2>
-      <p class="lead">Creality'nin kilitli stok DWIN yazılımından tam donanım hızlandırmalı <code>USART HMI X2</code> sistemine geçişte yaşanan kritik mühendislik adımları:</p>
+      <h2>🛠️ Geliştirme Süreci: Stok DWIN → USART HMI X2 → `v2.0.0` MUSE Proto</h2>
+      <p class="lead">Creality'nin kilitli stok DWIN yazılımından tam donanım hızlandırmalı <code>USART HMI X2</code> sistemine ve <code>v2.0.0</code> AI/MUSE Proto mimarisine geçiş:</p>
       <img src="media/dev_journey_before_after.png" alt="DWIN vs USART HMI Dönüşümü">
       <div class="grid2" style="margin-top:16px;">
         <div class="box">
           <h3>1. Stok DWIN Engelleri</h3>
-          <p style="font-size:13.5px;">Orijinal yazılım `272×480` dikey kilitliydi, `115200` baud sınırı ve `0x23 ICON_Show` eksikliği nedeniyle kare çizimi 250–500 ms sürüyordu.</p>
+          <p style="font-size:13.5px;">Orijinal yazılım <code>272×480</code> dikey kilitliydi, <code>115200</code> baud sınırı ve <code>0x23 ICON_Show</code> eksikliği nedeniyle kare çizimi 250–500 ms sürüyordu.</p>
         </div>
         <div class="box">
-          <h3>2. `9600 → 921600` Baud El Sıkışma</h3>
+          <h3>2. <code>9600 → 921600</code> Baud El Sıkışma</h3>
           <p style="font-size:13.5px;">Ekran <code>USART HMI X2</code>'ye geçirilince açılışta <code>9600</code> gelse bile ESP32 otomatik <code>baud=921600</code> atar → kare süresi <strong>3–20 ms</strong> olur.</p>
         </div>
         <div class="box">
-          <h3>3. `24,1 MB → 513 KB` Font Optimizasyonu</h3>
+          <h3>3. <code>24,1 MB → 513 KB</code> Font Optimizasyonu</h3>
           <p style="font-size:13.5px;">Tüm Unicode seçildiğinde <code>.tft</code> 24,1 MB olup flash'a sığmadı. Sadece <code>01+02+03</code> (384 karakter, UTF-8) seçilerek <strong>513 KB</strong>'a düşürüldü.</p>
         </div>
         <div class="box">
-          <h3>4. Canlı Saha İnce Ayarları</h3>
-          <p style="font-size:13.5px;">Yaprak Saat 8-adımlı katlanma animasyonu, Hava Durumu 4-satır metin düzeni ve <code>PRESS_CCW</code> ile sezgisel sayfa çıkışları eklendi.</p>
+          <h3>4. `v2.0.0` MUSE Proto, AI &amp; Stereo VU</h3>
+          <p style="font-size:13.5px;">ESP32-WROVER PSRAM üzerinde I2S mikrofon kaydı, Gemini <code>ListModels</code>/OpenAI TTS, pre-volume RMS dBFS stereo VU, <code>6</code>'lı Wi-Fi hafızası ve Expo mobil uygulaması eklendi.</p>
         </div>
       </div>
     </section>
 
     <section id="tft">
       <h2>💾 Hazır <code>deskhub.tft</code> Ekran Yazılımı Yükleme &amp; SSS</h2>
-      <p class="lead">Ender 3 S1 ekranına ilk kurulumda MicroSD kart ile 1 kez <code>.tft</code> yüklenir. Artık derleme yapmanıza gerek olmadan hazır <code>deskhub.tft</code> (513 KB) dosyasını direkt SD karta atabilirsiniz:</p>
+      <p class="lead">Ender 3 S1 ekranına ilk kurulumda MicroSD kart ile 1 kez <code>.tft</code> yüklenir. Derleme yapmadan hazır <code>deskhub.tft</code> (513 KB) dosyasını direkt SD karta atabilirsiniz:</p>
       <img src="media/usart_hmi_fonts_guide.png" alt="USART HMI 384 Karakter Font Seçimi">
       <div style="margin-top:16px;">
         <details open>
           <summary>1. En Hızlı Yol: Hazır deskhub.tft nasıl yüklenir? (Derleme Yok)</summary>
-          <p><a href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/download/v1.0.0/deskhub.tft"><strong>deskhub.tft (513 KB)</strong></a> dosyasını indirin → boş FAT32 microSD kartın ana dizinine kopyalayın (başka <code>.tft</code> olmasın) → ekrana takıp güç verin → <code>Update Successed</code> görünce gücü kesin ve SD kartı çıkarın.</p>
+          <p><a href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/download/v2.0.0/deskhub.tft"><strong>deskhub.tft (513 KB)</strong></a> dosyasını indirin → boş FAT32 microSD kartın ana dizinine kopyalayın (başka <code>.tft</code> olmasın) → ekrana takıp güç verin → <code>Update Successed</code> görünce gücü kesin ve SD kartı çıkarın.</p>
         </details>
         <details>
           <summary>2. Arayüzü kendim düzenlemek istersem ne indireyim?</summary>
           <p>Releases v1.0.0 içindeki <a href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/download/v1.0.0/USARTHMIsetup_1.68.3.zip"><strong>USARTHMIsetup_1.68.3.zip</strong></a> aracını kurup <a href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/download/v1.0.0/tjc_hmi_source_v1.0.0.zip"><strong>tjc_hmi_source_v1.0.0.zip</strong></a> içindeki <code>deskhub.HMI</code> projesini açın (40 PNG + 4 UTF-8 font hazır) → Compile → TFT file output.</p>
         </details>
         <details>
-          <summary>3. "files is too large for destination device" hatası alırsam?</summary>
-          <p>Font oluşturucuda <code>所有字符 (56.338)</code> seçili kalmıştır. Üstteki ekran görüntüsündeki gibi yalnızca ilk 3 kutuyu (<code>01</code>, <code>02</code>, <code>03</code> = <strong>384 karakter</strong>) seçip <code>utf-8</code> olarak üretin.</p>
+          <summary>3. Ev ve ofis gibi farklı Wi-Fi ağlarını nasıl hatırlar?</summary>
+          <p><code>v2.0.0</code> ile Web UI veya Mobil Uygulama → Ayarlar'dan <code>6</code> adede kadar Wi-Fi ağı kaydedebilirsiniz. Cihaz açılışta etraftaki ağları tarayıp en güçlü sinyale otomatik bağlanır.</p>
         </details>
         <details>
-          <summary>4. Wi-Fi ayarlarını nasıl yaparım / sıfırlarım?</summary>
-          <p>Cihaz açılırken rotary encoder butonuna veya ESP32 <code>BOOT (GPIO 0)</code> tuşuna ~1.5 sn basılı tutun → <code>ESP32-DeskHub</code> ağına bağlanıp <code>192.168.4.1</code> üzerinden Wi-Fi ve il (81 il hazır) seçebilirsiniz.</p>
+          <summary>4. Wi-Fi ayarlarını nasıl sıfırlarım / portalı nasıl açarım?</summary>
+          <p>Cihaz açılırken rotary encoder butonuna veya ESP32 <code>BOOT (GPIO 0)</code> tuşuna ~1.5 sn basılı tutun → <code>ESP32-DeskHub</code> ağına bağlanıp <code>192.168.4.1</code> üzerinden ağ ve il (81 il hazır) seçebilirsiniz.</p>
         </details>
       </div>
     </section>
 
     <section id="kasa">
-      <h2>📦 3D Baskı Masaüstü Kasa (STL Paketi)</h2>
-      <p class="lead">Ender 3 S1 4.3" ekranı ve ESP32 DevKit kartını tek gövdede toplayan 3 parçalı, yandan panjur havalandırmalı masaüstü kasa tasarımı (PLA / PETG, <code>0.2 mm</code> katman, <code>%15–20</code> dolgu):</p>
-      <img src="media/enclosure_preview.png" alt="Ender 3 S1 3D Baskı Kasa Önizleme">
+      <h2>📦 3D Baskı Masaüstü Kasa &amp; Tasarım A Buton Kaidesi (`v2.0.0` STL Paketi)</h2>
+      <p class="lead">Ana masaüstü kasası (<code>157.5 × 108 × 60 mm</code>) + <strong>yeni Tasarım A kasa üstü 3 tuşlu buton kaidesi</strong> (<code>3× 6×6×3.1 mm</code> 4 bacaklı SMD switch, PCB'siz ve desteksiz baskı):</p>
+      <div class="grid2">
+        <div class="box">
+          <h3>1. Ana Kasa Seti (`enclosure/`)</h3>
+          <img src="media/enclosure_preview.png" alt="Ender 3 S1 3D Baskı Kasa Önizleme">
+        </div>
+        <div class="box">
+          <h3>2. Yeni: Tasarım A Buton Kaidesi (`button_pod/`)</h3>
+          <img src="media/button_pod_preview.png" alt="Tasarım A 3D Buton Kaidesi Önizleme">
+        </div>
+      </div>
       <table style="margin-top:14px;">
         <thead><tr><th>STL Dosyası</th><th>Parça</th><th>Boyut (X × Y × Z)</th><th>Baskı Notu</th></tr></thead>
         <tbody>
-          <tr><td><code>ender3_s1_tft_case.stl</code></td><td>Ana Gövde</td><td><code>157.5 × 91.5 × 60.0 mm</code></td><td>4600 üçgen • Yandan havalandırma panjurlu</td></tr>
+          <tr><td><code>ender3_s1_tft_case.stl</code></td><td>Ana Gövde</td><td><code>157.5 × 91.5 × 60.0 mm</code></td><td>4600 üçgen • Yandan panjur havalandırmalı</td></tr>
           <tr><td><code>ender3_s1_tft_case_lid.stl</code></td><td>Arka Kapak</td><td><code>152.5 × 85.5 × 2.4 mm</code></td><td>448 üçgen • USB/güç çıkış kesimli kapak</td></tr>
           <tr><td><code>ender3_s1_tft_base.stl</code></td><td>Masaüstü Taban</td><td><code>139.5 × 17.4 × 57.0 mm</code></td><td>328 üçgen • Eğimli masaüstü standı</td></tr>
+          <tr><td><code>deskhub_pod_base.stl</code></td><td>Kaide Tabanı</td><td><code>131.4 × 25.4 × 7.5 mm</code></td><td>6×6×3.1 SMD press-fit + 45° çatılı alt kablo kanalı (Desteksiz)</td></tr>
+          <tr><td><code>deskhub_pod_top.stl</code></td><td>Kaide Üst Kapak</td><td><code>136.0 × 30.0 × 10.5 mm</code></td><td>Ters yatırılmış hazır • Geçme tırnaklı &amp; desteksiz</td></tr>
+          <tr><td><code>deskhub_caps_set.stl</code></td><td>3 Tuş Başlığı Seti</td><td><code>68.0 × 16.7 × 6.2 mm</code></td><td>Tutsak etekli <code>−</code>, <code>+</code>, <code>Mic</code> başlıkları (+ opsiyonel AI halka)</td></tr>
         </tbody>
       </table>
       <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
-        <a class="btn ok" href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/download/v1.0.0/ender3_s1_deskhub_enclosure_stl_v1.0.0.zip">📦 Tüm STL Dosyalarını İndir (.zip)</a>
+        <a class="btn ok" href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/download/v2.0.0/ender3_s1_deskhub_enclosure_and_button_pod_stl_v2.0.0.zip">📦 Tüm Kasa + Buton Kaidesi STL İndir (.zip)</a>
         <a class="btn amb" href="https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/download/v1.0.0/USARTHMIsetup_1.68.3.zip">🛠️ USART HMI v1.68.3 İndir (.zip)</a>
       </div>
     </section>
@@ -365,7 +460,7 @@ const STEP_TEXT = [
   "<strong>Adım 3 — Encoder &amp; Buzzer:</strong> <code>A → GPIO 18</code>, <code>B → GPIO 19</code>, <code>ENT → GPIO 23</code> ve <code>BEEP → GPIO 27</code>.",
   "<strong>Adım 4 — PCM5102A DAC (Opsiyonel):</strong> MP3 radyo için <code>BCK=26</code>, <code>LCK=25</code>, <code>DIN=22</code>, <code>XSMT=3.3V</code>, <code>SCK=GND</code>.",
   "<strong>Adım 5 — WS2812B LED (Opsiyonel):</strong> <code>DIN ← GPIO 4</code> (330Ω direnç önerilir), <code>+5V</code> ve <code>GND</code> ortak bağlanır.",
-  "<strong>Adım 6 — Tam Sistem Hazır:</strong> USB Web Flasher ile ESP32'yi yükleyin, SD karttan <code>.tft</code> kurun → <code>http://deskhub.local</code> hazır!"
+  "<strong>Adım 6 — Tam Sistem Hazır:</strong> USB Web Flasher ile ESP'yi yükleyin, SD karttan <code>.tft</code> kurun → <code>http://deskhub.local</code> hazır!"
 ];
 
 let curStep = 0;
