@@ -24,7 +24,7 @@ const TABS: { key: TabKey; label: string }[] = [
 export default function App() {
   const [tab, setTab] = useState<TabKey>('dashboard');
   const [client, setClient] = useState<DeskHubClient | null>(null);
-  const [connectedUrl, setConnectedUrl] = useState('http://192.168.1.57');
+  const [connectedUrl, setConnectedUrl] = useState('http://deskhub.local');
   const [state, setState] = useState<DeviceState | null>(null);
   const [connError, setConnError] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);

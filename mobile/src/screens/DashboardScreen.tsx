@@ -281,7 +281,7 @@ export function DashboardScreen({
               style={[sharedStyles.input, { backgroundColor: colors.input, borderColor: colors.border, color: colors.text }]}
               value={hostInput}
               onChangeText={setHostInput}
-              placeholder="192.168.1.57 veya deskhub.local"
+              placeholder="deskhub.local veya 192.168.1.x"
               placeholderTextColor={colors.muted}
               autoCapitalize="none"
               autoCorrect={false}

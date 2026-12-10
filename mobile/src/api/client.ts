@@ -9,11 +9,11 @@ import {
 
 const STORAGE_HOST_KEY = 'deskhub_host_v1';
 const STORAGE_HOSTS_KEY = 'deskhub_hosts_v1';
-const CANDIDATE_HOSTS = ['deskhub.local', '192.168.1.57'];
+const CANDIDATE_HOSTS = ['deskhub.local'];
 
 export function normalizeBaseUrl(hostOrUrl: string): string {
   let s = hostOrUrl.trim().replace(/\/+$/, '');
-  if (!s) return 'http://192.168.1.57';
+  if (!s) return 'http://deskhub.local';
   if (!/^https?:\/\//i.test(s)) {
     s = 'http://' + s;
   }
@@ -22,7 +22,7 @@ export function normalizeBaseUrl(hostOrUrl: string): string {
 
 export async function getSavedHost(): Promise<string> {
   const saved = await AsyncStorage.getItem(STORAGE_HOST_KEY);
-  return saved ? normalizeBaseUrl(saved) : 'http://192.168.1.57';
+  return saved ? normalizeBaseUrl(saved) : 'http://deskhub.local';
 }
 
 async function rememberHost(base: string) {

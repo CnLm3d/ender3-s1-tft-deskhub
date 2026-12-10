@@ -141,7 +141,7 @@ constexpr char DEFAULT_TZ[]        = "TRT-3";
 constexpr char NTP_SERVER_1[]      = "pool.ntp.org";
 constexpr char NTP_SERVER_2[]      = "tr.pool.ntp.org";
 constexpr char MDNS_HOSTNAME[]     = "deskhub";
-constexpr char DESKHUB_VERSION[]   = "v1.0.0";
+constexpr char DESKHUB_VERSION[]   = "v2.0.0";
 constexpr char GITHUB_REPO[]       = "CnLm3d/ender3-s1-tft-deskhub";
 constexpr uint32_t UPDATE_CHECK_INTERVAL_MS = 6UL * 60UL * 60UL * 1000UL;
 #if defined(CYD_2432S028R)
