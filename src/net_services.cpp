@@ -630,6 +630,7 @@ void netTask(void* param) {
     uint32_t lastUpdateCheckMs = 0;
     uint32_t lastWifiCheckMs = 0;
     uint32_t connectedSinceMs = 0;
+    uint8_t wifiRetryIdx = 0;
 
     for (;;) {
         if (g_paused) {
@@ -641,7 +642,32 @@ void netTask(void* param) {
         if (WiFi.status() != WL_CONNECTED && (now - lastWifiCheckMs) > 15000) {
             lastWifiCheckMs = now;
             connectedSinceMs = 0;
-            WiFi.reconnect();
+            uint8_t wCnt = 0;
+            WifiCred creds[MAX_SAVED_WIFIS]{};
+            if (xSemaphoreTake(g_mutex, pdMS_TO_TICKS(100))) {
+                wCnt = min<uint8_t>(g_cfg.wifiCount, static_cast<uint8_t>(MAX_SAVED_WIFIS));
+                for (uint8_t i = 0; i < wCnt; ++i) creds[i] = g_cfg.savedWifis[i];
+                xSemaphoreGive(g_mutex);
+            }
+            if (wCnt > 1) {
+                const int scanN = WiFi.scanNetworks(false, false);
+                int8_t bestIdx = -1;
+                int32_t bestRssi = -999;
+                for (uint8_t i = 0; i < wCnt; ++i) {
+                    for (int k = 0; k < scanN; ++k) {
+                        if (WiFi.SSID(k) == creds[i].ssid && WiFi.RSSI(k) > bestRssi) {
+                            bestRssi = WiFi.RSSI(k);
+                            bestIdx = static_cast<int8_t>(i);
+                        }
+                    }
+                }
+                WiFi.scanDelete();
+                const uint8_t pick = (bestIdx >= 0) ? static_cast<uint8_t>(bestIdx) : (wifiRetryIdx++ % wCnt);
+                WiFi.disconnect(false);
+                WiFi.begin(creds[pick].ssid, creds[pick].pass);
+            } else {
+                WiFi.reconnect();
+            }
         }
 
         if (WiFi.status() == WL_CONNECTED) {

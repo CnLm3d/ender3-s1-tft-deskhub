@@ -1,4 +1,5 @@
 #include "led_strip.h"
+#include "ai_assistant.h"
 #include "config.h"
 #include <Arduino.h>
 #include <esp32-hal-rmt.h>
@@ -28,6 +29,10 @@ uint32_t g_lastTickMs = 0;
 uint32_t g_testUntilMs = 0;
 uint32_t g_fxStepMs = 0;
 uint16_t g_fxPhase = 0;
+float g_vuDispL = 0.0f;
+float g_vuDispR = 0.0f;
+float g_vuPeakHoldL = 0.0f;
+float g_vuPeakHoldR = 0.0f;
 
 uint8_t sanitizeLedPin(uint8_t reqPin) {
 #ifdef CYD_2432S028R
@@ -35,6 +40,11 @@ uint8_t sanitizeLedPin(uint8_t reqPin) {
         return reqPin;
     }
     return DEFAULT_CYD_LED_PIN;
+#elif defined(ESP_MUSE_PROTO)
+    if (reqPin == 22 || reqPin == 27 || reqPin == 13) {
+        return reqPin;
+    }
+    return DEFAULT_LED_PIN;
 #else
     return (reqPin == 0) ? DEFAULT_LED_PIN : reqPin;
 #endif
@@ -186,16 +196,76 @@ void flushPixels(bool force = false) {
 }
 
 void renderRadioVu(const RadioState& radio, uint8_t bri) {
-    const uint8_t peak = max(radio.vuLeft, radio.vuRight);
-    const uint8_t lit = static_cast<uint8_t>(min<int>(g_ledCount, (static_cast<int>(peak) * g_ledCount + 45) / 100));
+    const float targetL = static_cast<float>(min<uint8_t>(100, radio.vuLeft));
+    const float targetR = static_cast<float>(min<uint8_t>(100, radio.vuRight));
+
+    g_vuDispL = (targetL > g_vuDispL)
+        ? (g_vuDispL + (targetL - g_vuDispL) * 0.65f)
+        : max(targetL, g_vuDispL - max(1.8f, (g_vuDispL - targetL) * 0.35f));
+    g_vuDispR = (targetR > g_vuDispR)
+        ? (g_vuDispR + (targetR - g_vuDispR) * 0.65f)
+        : max(targetR, g_vuDispR - max(1.8f, (g_vuDispR - targetR) * 0.35f));
+
+    if (g_vuDispL >= g_vuPeakHoldL) g_vuPeakHoldL = g_vuDispL;
+    else g_vuPeakHoldL = max(0.0f, g_vuPeakHoldL - 1.1f);
+
+    if (g_vuDispR >= g_vuPeakHoldR) g_vuPeakHoldR = g_vuDispR;
+    else g_vuPeakHoldR = max(0.0f, g_vuPeakHoldR - 1.1f);
+
     clearPixels();
-    const uint8_t greenLim = max<uint8_t>(1, (g_ledCount * 45) / 100);
-    const uint8_t amberLim = max<uint8_t>(greenLim + 1, (g_ledCount * 80) / 100);
-    for (uint8_t i = 0; i < lit; ++i) {
-        if (i < greenLim) setPixel(i, 30, 235, 90, bri);
-        else if (i < amberLim) setPixel(i, 255, 160, 0, bri);
-        else setPixel(i, 255, 30, 30, bri);
+    if (g_ledCount <= 1) {
+        const float lv = max(g_vuDispL, g_vuDispR);
+        const uint8_t dynBri = static_cast<uint8_t>(constrain(static_cast<int>(max(6.0f, (lv * static_cast<float>(bri)) / 100.0f)), 6, 80));
+        if (lv < 45.0f) setPixel(0, 30, 235, 90, dynBri);
+        else if (lv < 80.0f) setPixel(0, 255, 160, 0, dynBri);
+        else setPixel(0, 255, 30, 30, dynBri);
+        return;
     }
+
+    const uint8_t halfL = g_ledCount / 2;
+    const uint8_t halfR = g_ledCount - halfL;
+
+    auto drawHalf = [bri](int startIdx, int stepDir, uint8_t count, float levelPct, float peakPct) {
+        if (count == 0) return;
+        const float litExact = (levelPct * static_cast<float>(count)) / 100.0f;
+        const uint8_t fullCount = static_cast<uint8_t>(min<int>(count, static_cast<int>(litExact)));
+        const float frac = litExact - static_cast<float>(fullCount);
+
+        auto colorForPos = [](uint8_t k, uint8_t n, uint8_t& r, uint8_t& g, uint8_t& b) {
+            const float pos = (n > 1) ? (static_cast<float>(k) / static_cast<float>(n - 1)) : 0.0f;
+            if (pos < 0.50f) {
+                const float t = pos / 0.50f;
+                r = static_cast<uint8_t>(30 + t * 225.0f);
+                g = static_cast<uint8_t>(235 - t * 65.0f);
+                b = static_cast<uint8_t>(90 * (1.0f - t));
+            } else {
+                const float t = (pos - 0.50f) / 0.50f;
+                r = 255;
+                g = static_cast<uint8_t>(170 * (1.0f - t) + 25 * t);
+                b = static_cast<uint8_t>(20 * t);
+            }
+        };
+
+        for (uint8_t k = 0; k < fullCount; ++k) {
+            uint8_t r, g, b;
+            colorForPos(k, count, r, g, b);
+            setPixel(static_cast<uint8_t>(startIdx + static_cast<int>(k) * stepDir), r, g, b, bri);
+        }
+        if (fullCount < count && frac > 0.08f) {
+            uint8_t r, g, b;
+            colorForPos(fullCount, count, r, g, b);
+            const uint8_t tipBri = static_cast<uint8_t>(max<int>(3, static_cast<int>(static_cast<float>(bri) * frac)));
+            setPixel(static_cast<uint8_t>(startIdx + static_cast<int>(fullCount) * stepDir), r, g, b, tipBri);
+        }
+        if (peakPct >= 4.0f) {
+            const uint8_t pkIdx = static_cast<uint8_t>(min<int>(count - 1, static_cast<int>((peakPct * static_cast<float>(count - 1)) / 100.0f + 0.5f)));
+            setPixel(static_cast<uint8_t>(startIdx + static_cast<int>(pkIdx) * stepDir), 255, 220, 180, bri);
+        }
+    };
+
+    // Center-out stereo: Left expands [halfL-1 .. 0], Right expands [halfL .. g_ledCount-1]
+    drawHalf(static_cast<int>(halfL) - 1, -1, halfL, g_vuDispL, g_vuPeakHoldL);
+    drawHalf(static_cast<int>(halfL), 1, halfR, g_vuDispR, g_vuPeakHoldR);
 }
 
 void renderNightAmberBreath(uint32_t nowMs) {
@@ -572,16 +642,80 @@ void ledTick(uint32_t nowMs, const DeviceConfig& cfg, PageId page, bool alarmRin
         return;
     }
 
-    // 4) Manual fixed / WLED effects
     const LedMode mode = static_cast<LedMode>(cfg.ledMode);
     if (mode == LedMode::NIGHT || page == PageId::NIGHT) {
         renderNightAmberBreath(nowMs);
         flushPixels();
         return;
     }
+
+#ifdef ESP_MUSE_PROTO
+    // 3b) AI Assistant active states override ambient WLED and auto-restore when idle
+    const AiStatus aiSt = aiGetStatus();
+    if (aiSt == AiStatus::RECORDING) {
+        const uint8_t lv = aiGetAudioLevel();
+        clearPixels();
+        if (g_ledCount <= 1) {
+            setPixel(0, 255, 25, 25, max<uint8_t>(12, static_cast<uint8_t>(18 + (lv * bri) / 100)));
+        } else {
+            const uint8_t halfL = g_ledCount / 2;
+            const uint8_t halfR = g_ledCount - halfL;
+            const uint8_t litL = max<uint8_t>(1, static_cast<uint8_t>((lv * halfL + 50) / 100));
+            const uint8_t litR = max<uint8_t>(1, static_cast<uint8_t>((lv * halfR + 50) / 100));
+            for (uint8_t k = 0; k < litL && k < halfL; ++k) setPixel(halfL - 1 - k, 255, 24, 24, bri);
+            for (uint8_t k = 0; k < litR && k < halfR; ++k) setPixel(halfL + k, 255, 24, 24, bri);
+        }
+        flushPixels();
+        return;
+    }
+    if (aiSt == AiStatus::THINKING) {
+        clearPixels();
+        if (g_ledCount <= 1) {
+            const float w = 0.3f + 0.7f * (0.5f + 0.5f * sinf(nowMs * 0.008f));
+            setPixel(0, 30, 180, 255, static_cast<uint8_t>(bri * w));
+        } else {
+            const uint16_t period = (g_ledCount - 1) * 2U;
+            const uint16_t pos = static_cast<uint16_t>((nowMs / 65UL) % period);
+            const uint8_t idx = (pos < g_ledCount) ? static_cast<uint8_t>(pos) : static_cast<uint8_t>(period - pos);
+            setPixel(idx, 30, 190, 255, bri);
+            if (idx > 0) setPixel(idx - 1, 15, 70, 160, max<uint8_t>(5, bri / 3));
+            if (idx + 1 < g_ledCount) setPixel(idx + 1, 15, 70, 160, max<uint8_t>(5, bri / 3));
+        }
+        flushPixels();
+        return;
+    }
+    if (aiSt == AiStatus::SPEAKING) {
+        const uint8_t lv = aiGetAudioLevel();
+        clearPixels();
+        if (g_ledCount <= 1) {
+            setPixel(0, 150, 80, 255, max<uint8_t>(14, static_cast<uint8_t>(20 + (lv * bri) / 100)));
+        } else {
+            const uint8_t halfL = g_ledCount / 2;
+            const uint8_t halfR = g_ledCount - halfL;
+            const uint8_t litL = max<uint8_t>(1, static_cast<uint8_t>((lv * halfL + 50) / 100));
+            const uint8_t litR = max<uint8_t>(1, static_cast<uint8_t>((lv * halfR + 50) / 100));
+            for (uint8_t k = 0; k < litL && k < halfL; ++k) setPixel(halfL - 1 - k, 120, 90, 255, bri);
+            for (uint8_t k = 0; k < litR && k < halfR; ++k) setPixel(halfL + k, 120, 90, 255, bri);
+        }
+        flushPixels();
+        return;
+    }
+#endif
+
+    // 4) Radio playing -> always override with center-out stereo VU meter; auto-restore when stopped
+    if (radio.isPlaying) {
+        renderRadioVu(radio, bri);
+        flushPixels();
+        return;
+    }
+    g_vuDispL = 0.0f;
+    g_vuDispR = 0.0f;
+    g_vuPeakHoldL = 0.0f;
+    g_vuPeakHoldR = 0.0f;
+
+    // 5) Manual fixed / WLED effects
     if (mode == LedMode::RADIO_VU) {
-        if (radio.isPlaying) renderRadioVu(radio, bri);
-        else fillAll(20, 140, 180, max<uint8_t>(10, bri / 2));
+        fillAll(20, 140, 180, max<uint8_t>(10, bri / 2));
         flushPixels();
         return;
     }
@@ -591,7 +725,7 @@ void ledTick(uint32_t nowMs, const DeviceConfig& cfg, PageId page, bool alarmRin
         return;
     }
 
-    // 5) AUTO smart state machine
+    // 6) AUTO smart state machine
     if (pomo.running && pomo.totalSec > 0) {
         clearPixels();
         if (pomo.onBreak) {
@@ -608,12 +742,6 @@ void ledTick(uint32_t nowMs, const DeviceConfig& cfg, PageId page, bool alarmRin
                 else if (!critical) setPixel(i, 255, 30, 30, bri);
             }
         }
-        flushPixels();
-        return;
-    }
-
-    if (radio.isPlaying) {
-        renderRadioVu(radio, bri);
         flushPixels();
         return;
     }

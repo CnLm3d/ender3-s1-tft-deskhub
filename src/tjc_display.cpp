@@ -252,9 +252,12 @@ bool tjcInit(uint8_t cfgRotation) {
 
     sendCmd("bkcmd=0");
     sendCmd("page 0");
+    Serial2.flush();
+    delay(150);
     sendCmd("dim=100");
     sendCmd("cls 0");
     Serial2.flush();
+    delay(30);
     g_dirty = false;
     g_frameCmds = 0;
 

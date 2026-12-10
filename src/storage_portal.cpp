@@ -314,12 +314,26 @@ void loadConfig(DeviceConfig& cfg) {
 
     cfg.volume = prefs.getUChar("vol", 70);
     if (cfg.volume > 100) cfg.volume = 100;
+    cfg.screenBrightness = constrain(prefs.getUChar("scrBri", 100), 10, 100);
+    cfg.hourlyChimeEnabled = prefs.getBool("hrEn", false);
+    cfg.hourlyStartHour = prefs.getUChar("hrS", 8) % 24;
+    cfg.hourlyEndHour = prefs.getUChar("hrE", 22) % 24;
+    cfg.btnVolUpPin = prefs.getUChar("btnVU", DEFAULT_BTN_VOL_UP_PIN);
+    cfg.btnVolDownPin = prefs.getUChar("btnVD", DEFAULT_BTN_VOL_DOWN_PIN);
+    cfg.btnPttPin = prefs.getUChar("btnPtt", DEFAULT_BTN_PTT_PIN);
 
     cfg.ledEnabled = prefs.getBool("ledEn", true);
 #ifdef CYD_2432S028R
     cfg.ledPin = prefs.getUChar("ledPin", DEFAULT_CYD_LED_PIN);
     cfg.batteryEnabled = prefs.getBool("batEn", true);
     cfg.ldrEnabled = prefs.getBool("ldrEn", true);
+#elif defined(ESP_MUSE_PROTO)
+    cfg.ledPin = prefs.getUChar("ledPin", DEFAULT_LED_PIN);
+    if (cfg.ledPin != 22 && cfg.ledPin != 27 && cfg.ledPin != 13) {
+        cfg.ledPin = DEFAULT_LED_PIN;
+    }
+    cfg.batteryEnabled = prefs.getBool("batEn", true);
+    cfg.ldrEnabled = prefs.getBool("ldrEn", false);
 #else
     cfg.ledPin = prefs.getUChar("ledPin", DEFAULT_LED_PIN);
     cfg.batteryEnabled = prefs.getBool("batEn", false);
@@ -360,18 +374,26 @@ void loadConfig(DeviceConfig& cfg) {
     const char* const defLbl[3] = {"Hafta İçi", "Hafta Sonu", "Mola / İlaç"};
 
     for (int i = 0; i < 3; ++i) {
-        char kh[8], km[8], ke[8], kr[8], kl[8];
+        char kh[8], km[8], ke[8], kr[8], kl[8], ks[8], ki[8], kf[8], kb[8];
         snprintf(kh, sizeof(kh), "a%dh", i);
         snprintf(km, sizeof(km), "a%dm", i);
         snprintf(ke, sizeof(ke), "a%de", i);
         snprintf(kr, sizeof(kr), "a%dr", i);
         snprintf(kl, sizeof(kl), "a%dl", i);
+        snprintf(ks, sizeof(ks), "a%ds", i);
+        snprintf(ki, sizeof(ki), "a%di", i);
+        snprintf(kf, sizeof(kf), "a%df", i);
+        snprintf(kb, sizeof(kb), "a%db", i);
         cfg.alarms[i].hour = prefs.getUChar(kh, defH[i]) % 24;
         cfg.alarms[i].minute = prefs.getUChar(km, defM[i]) % 60;
         cfg.alarms[i].enabled = prefs.getBool(ke, defEn[i]);
         cfg.alarms[i].repeatMode = prefs.getUChar(kr, defRep[i]) % 3;
         String lbl = prefs.getString(kl, defLbl[i]);
         strlcpy(cfg.alarms[i].label, lbl.c_str(), sizeof(cfg.alarms[i].label));
+        cfg.alarms[i].soundMode = prefs.getUChar(ks, 0) % 2;
+        cfg.alarms[i].radioStationIdx = prefs.getUChar(ki, 0) % MAX_RADIO_STATIONS;
+        cfg.alarms[i].fadeIn = prefs.getBool(kf, true);
+        cfg.alarms[i].briefingOnStop = prefs.getBool(kb, true);
     }
 
     const char* const defCity[4] = {"İstanbul", "Londra", "New York", "Tokyo"};
@@ -384,10 +406,37 @@ void loadConfig(DeviceConfig& cfg) {
         strlcpy(cfg.worldCities[i].name, wn.c_str(), sizeof(cfg.worldCities[i].name));
         cfg.worldCities[i].utcOffsetMin = prefs.getShort(ko, defOff[i]);
     }
+    cfg.aiProvider = prefs.getUChar("aiProv", 0) % 2;
+    String aiKey = prefs.getString("aiKey", "");
+    String aiMod = prefs.getString("aiMod", "");
+    String aiVoi = prefs.getString("aiVoi", "");
+    String aiSys = prefs.getString("aiSys", "Kısa, net ve samimi Türkçe cevap ver. Cevap en fazla 3-4 cümle olsun.");
+    cfg.aiTtsEnabled = prefs.getBool("aiTts", true);
+    strlcpy(cfg.aiApiKey, aiKey.c_str(), sizeof(cfg.aiApiKey));
+    strlcpy(cfg.aiModel, aiMod.c_str(), sizeof(cfg.aiModel));
+    strlcpy(cfg.aiVoice, aiVoi.c_str(), sizeof(cfg.aiVoice));
+    strlcpy(cfg.aiSystem, aiSys.c_str(), sizeof(cfg.aiSystem));
     prefs.end();
 
     strlcpy(cfg.ssid, ssid.c_str(), sizeof(cfg.ssid));
     strlcpy(cfg.pass, pass.c_str(), sizeof(cfg.pass));
+
+    const uint8_t wfCnt = prefs.getUChar("wfCnt", 0);
+    cfg.wifiCount = min<uint8_t>(wfCnt, static_cast<uint8_t>(MAX_SAVED_WIFIS));
+    for (uint8_t i = 0; i < cfg.wifiCount; ++i) {
+        char ks[8], kp[8];
+        snprintf(ks, sizeof(ks), "wf%us", i);
+        snprintf(kp, sizeof(kp), "wf%up", i);
+        String ws = prefs.getString(ks, "");
+        String wp = prefs.getString(kp, "");
+        strlcpy(cfg.savedWifis[i].ssid, ws.c_str(), sizeof(cfg.savedWifis[i].ssid));
+        strlcpy(cfg.savedWifis[i].pass, wp.c_str(), sizeof(cfg.savedWifis[i].pass));
+    }
+    if (cfg.wifiCount == 0 && cfg.ssid[0] != '\0' && strcmp(cfg.ssid, "WIFI_ADINIZ") != 0) {
+        strlcpy(cfg.savedWifis[0].ssid, cfg.ssid, sizeof(cfg.savedWifis[0].ssid));
+        strlcpy(cfg.savedWifis[0].pass, cfg.pass, sizeof(cfg.savedWifis[0].pass));
+        cfg.wifiCount = 1;
+    }
     strlcpy(cfg.city, city.c_str(), sizeof(cfg.city));
     if (cfg.newsTopic >= static_cast<uint8_t>(NewsTopic::COUNT)) cfg.newsTopic = 0;
     if (cfg.clockTheme >= static_cast<uint8_t>(ClockTheme::COUNT)) cfg.clockTheme = 0;
@@ -419,6 +468,22 @@ void saveConfig(const DeviceConfig& cfg) {
     prefs.putUChar("nightE", cfg.nightEndHour);
     prefs.putUChar("buzz", cfg.buzzerPin);
     prefs.putUChar("vol", cfg.volume);
+    prefs.putUChar("scrBri", constrain(cfg.screenBrightness, 10, 100));
+    prefs.putBool("hrEn", cfg.hourlyChimeEnabled);
+    prefs.putUChar("hrS", cfg.hourlyStartHour % 24);
+    prefs.putUChar("hrE", cfg.hourlyEndHour % 24);
+    prefs.putUChar("btnVU", cfg.btnVolUpPin);
+    prefs.putUChar("btnVD", cfg.btnVolDownPin);
+    prefs.putUChar("btnPtt", cfg.btnPttPin);
+    const uint8_t wCnt = min<uint8_t>(cfg.wifiCount, static_cast<uint8_t>(MAX_SAVED_WIFIS));
+    prefs.putUChar("wfCnt", wCnt);
+    for (uint8_t i = 0; i < wCnt; ++i) {
+        char ks[8], kp[8];
+        snprintf(ks, sizeof(ks), "wf%us", i);
+        snprintf(kp, sizeof(kp), "wf%up", i);
+        prefs.putString(ks, cfg.savedWifis[i].ssid);
+        prefs.putString(kp, cfg.savedWifis[i].pass);
+    }
     prefs.putBool("ledEn", cfg.ledEnabled);
     prefs.putUChar("ledPin", cfg.ledPin);
     prefs.putUChar("ledCnt", constrain(cfg.ledCount, 1, MAX_LED_COUNT));
@@ -434,17 +499,25 @@ void saveConfig(const DeviceConfig& cfg) {
     prefs.putString("skipVer", cfg.skippedUpdateVer);
 
     for (int i = 0; i < 3; ++i) {
-        char kh[8], km[8], ke[8], kr[8], kl[8];
+        char kh[8], km[8], ke[8], kr[8], kl[8], ks[8], ki[8], kf[8], kb[8];
         snprintf(kh, sizeof(kh), "a%dh", i);
         snprintf(km, sizeof(km), "a%dm", i);
         snprintf(ke, sizeof(ke), "a%de", i);
         snprintf(kr, sizeof(kr), "a%dr", i);
         snprintf(kl, sizeof(kl), "a%dl", i);
+        snprintf(ks, sizeof(ks), "a%ds", i);
+        snprintf(ki, sizeof(ki), "a%di", i);
+        snprintf(kf, sizeof(kf), "a%df", i);
+        snprintf(kb, sizeof(kb), "a%db", i);
         prefs.putUChar(kh, cfg.alarms[i].hour);
         prefs.putUChar(km, cfg.alarms[i].minute);
         prefs.putBool(ke, cfg.alarms[i].enabled);
         prefs.putUChar(kr, cfg.alarms[i].repeatMode);
         prefs.putString(kl, cfg.alarms[i].label);
+        prefs.putUChar(ks, cfg.alarms[i].soundMode % 2);
+        prefs.putUChar(ki, cfg.alarms[i].radioStationIdx % MAX_RADIO_STATIONS);
+        prefs.putBool(kf, cfg.alarms[i].fadeIn);
+        prefs.putBool(kb, cfg.alarms[i].briefingOnStop);
     }
 
     for (int i = 0; i < 4; ++i) {
@@ -454,11 +527,82 @@ void saveConfig(const DeviceConfig& cfg) {
         prefs.putString(kn, cfg.worldCities[i].name);
         prefs.putShort(ko, cfg.worldCities[i].utcOffsetMin);
     }
+    prefs.putUChar("aiProv", cfg.aiProvider % 2);
+    prefs.putString("aiKey", cfg.aiApiKey);
+    prefs.putString("aiMod", cfg.aiModel);
+    prefs.putString("aiVoi", cfg.aiVoice);
+    prefs.putString("aiSys", cfg.aiSystem);
+    prefs.putBool("aiTts", cfg.aiTtsEnabled);
     prefs.end();
 }
 
 bool needsSetup(const DeviceConfig& cfg) {
+    if (cfg.wifiCount > 0 && cfg.savedWifis[0].ssid[0] != '\0') return false;
     return (cfg.ssid[0] == '\0') || (strcmp(cfg.ssid, "WIFI_ADINIZ") == 0);
+}
+
+bool upsertSavedWifi(DeviceConfig& cfg, const char* ssid, const char* pass, bool makePrimary) {
+    if (!ssid) return false;
+    String s(ssid);
+    s.trim();
+    if (s.length() == 0 || s == "WIFI_ADINIZ") return false;
+    String p = pass ? String(pass) : String("");
+
+    int8_t found = -1;
+    for (uint8_t i = 0; i < cfg.wifiCount && i < MAX_SAVED_WIFIS; ++i) {
+        if (s == cfg.savedWifis[i].ssid) {
+            found = static_cast<int8_t>(i);
+            break;
+        }
+    }
+
+    if (found >= 0) {
+        strlcpy(cfg.savedWifis[found].pass, p.c_str(), sizeof(cfg.savedWifis[found].pass));
+        if (makePrimary && found > 0) {
+            WifiCred moved = cfg.savedWifis[found];
+            for (int i = found; i > 0; --i) {
+                cfg.savedWifis[i] = cfg.savedWifis[i - 1];
+            }
+            cfg.savedWifis[0] = moved;
+        }
+    } else if (makePrimary) {
+        const uint8_t lim = min<uint8_t>(cfg.wifiCount, static_cast<uint8_t>(MAX_SAVED_WIFIS - 1));
+        for (int i = static_cast<int>(lim); i > 0; --i) {
+            cfg.savedWifis[i] = cfg.savedWifis[i - 1];
+        }
+        strlcpy(cfg.savedWifis[0].ssid, s.c_str(), sizeof(cfg.savedWifis[0].ssid));
+        strlcpy(cfg.savedWifis[0].pass, p.c_str(), sizeof(cfg.savedWifis[0].pass));
+        if (cfg.wifiCount < MAX_SAVED_WIFIS) ++cfg.wifiCount;
+    } else {
+        const uint8_t dst = (cfg.wifiCount < MAX_SAVED_WIFIS)
+                                ? cfg.wifiCount++
+                                : static_cast<uint8_t>(MAX_SAVED_WIFIS - 1);
+        strlcpy(cfg.savedWifis[dst].ssid, s.c_str(), sizeof(cfg.savedWifis[dst].ssid));
+        strlcpy(cfg.savedWifis[dst].pass, p.c_str(), sizeof(cfg.savedWifis[dst].pass));
+    }
+
+    if (makePrimary || cfg.wifiCount == 1) {
+        strlcpy(cfg.ssid, cfg.savedWifis[0].ssid, sizeof(cfg.ssid));
+        strlcpy(cfg.pass, cfg.savedWifis[0].pass, sizeof(cfg.pass));
+    }
+    return true;
+}
+
+bool removeSavedWifi(DeviceConfig& cfg, uint8_t idx) {
+    if (idx >= cfg.wifiCount) return false;
+    for (uint8_t i = idx; i + 1 < cfg.wifiCount; ++i) {
+        cfg.savedWifis[i] = cfg.savedWifis[i + 1];
+    }
+    --cfg.wifiCount;
+    memset(&cfg.savedWifis[cfg.wifiCount], 0, sizeof(WifiCred));
+    if (cfg.wifiCount > 0) {
+        strlcpy(cfg.ssid, cfg.savedWifis[0].ssid, sizeof(cfg.ssid));
+        strlcpy(cfg.pass, cfg.savedWifis[0].pass, sizeof(cfg.pass));
+    } else {
+        cfg.ssid[0] = '\0';
+        cfg.pass[0] = '\0';
+    }
+    return true;
 }
 
 #ifdef DISPLAY_TJC_480X272
@@ -509,9 +653,7 @@ void runSetupPortal(TFT_eSPI& tft, DeviceConfig& cfg) {
 
         s.trim();
         c.trim();
-        if (s.length() > 0) {
-            strlcpy(cfg.ssid, s.c_str(), sizeof(cfg.ssid));
-            strlcpy(cfg.pass, p.c_str(), sizeof(cfg.pass));
+        if (upsertSavedWifi(cfg, s.c_str(), p.c_str(), true)) {
             if (c.length() > 0) strlcpy(cfg.city, c.c_str(), sizeof(cfg.city));
             if (latStr.length() > 0 && lonStr.length() > 0 && (la != 0.0f || lo != 0.0f)) {
                 cfg.lat = la;

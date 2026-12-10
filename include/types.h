@@ -14,6 +14,7 @@ enum class PageId : uint8_t {
     MENU,
     SETTINGS,
     NIGHT,
+    AI_CHAT,
     COUNT
 };
 
@@ -59,6 +60,12 @@ enum class LedMode : uint8_t {
 };
 
 constexpr size_t MAX_RADIO_STATIONS = 16;
+constexpr size_t MAX_SAVED_WIFIS    = 6;
+
+struct WifiCred {
+    char ssid[33];
+    char pass[65];
+};
 
 struct RadioStation {
     char name[28];
@@ -69,8 +76,12 @@ struct AlarmItem {
     uint8_t hour;
     uint8_t minute;
     bool enabled;
-    uint8_t repeatMode; // 0=Her Gün, 1=Hafta İçi, 2=Hafta Sonu
+    uint8_t repeatMode;      // 0=Her Gün, 1=Hafta İçi, 2=Hafta Sonu
     char label[24];
+    uint8_t soundMode;       // 0=Zil, 1=Radyo
+    uint8_t radioStationIdx; // 0..MAX_RADIO_STATIONS-1
+    bool fadeIn;             // true: 120sn %20 -> %100
+    bool briefingOnStop;     // true: %70 karşılama + günlük brifing
 };
 
 struct WorldCity {
@@ -113,6 +124,41 @@ struct DeviceConfig {
     RadioStation radioStations[MAX_RADIO_STATIONS];
     AlarmItem alarms[3];
     WorldCity worldCities[4];
+    uint8_t aiProvider; // 0=OpenAI, 1=Google Gemini
+    char aiApiKey[200];
+    char aiModel[48];
+    char aiVoice[24];
+    char aiSystem[160];
+    bool aiTtsEnabled;
+    uint8_t screenBrightness; // 10..100 (%)
+    bool hourlyChimeEnabled;
+    uint8_t hourlyStartHour;  // 0..23
+    uint8_t hourlyEndHour;    // 0..23
+    uint8_t btnVolUpPin;      // 255 = disabled
+    uint8_t btnVolDownPin;    // 255 = disabled
+    uint8_t btnPttPin;        // 255 = disabled
+    uint8_t wifiCount;
+    WifiCred savedWifis[MAX_SAVED_WIFIS];
+};
+
+enum class AiStatus : uint8_t {
+    IDLE = 0,
+    RECORDING,
+    THINKING,
+    SPEAKING,
+    ERROR
+};
+
+struct AiState {
+    AiStatus status;
+    bool hasApiKey;
+    uint8_t provider;
+    uint8_t level;
+    uint32_t recMs;
+    char statusMsg[128];
+    char question[192];
+    char answer[768];
+    uint32_t updatedAtMs;
 };
 
 struct RadioState {

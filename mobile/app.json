@@ -1,0 +1,42 @@
+{
+  "expo": {
+    "name": "DeskHub",
+    "slug": "deskhub-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "DeskHub cihazınıza yerel Wi-Fi ağı üzerinden bağlanmak için yerel ağ erişimi gerekir.",
+        "NSBonjourServices": ["_http._tcp"],
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        },
+        "NSMicrophoneUsageDescription": "DeskHub yapay zeka asistanına sesli komut göndermek için mikrofon erişimi gerekir."
+      }
+    },
+    "android": {
+      "permissions": ["RECORD_AUDIO", "INTERNET"],
+      "adaptiveIcon": {
+        "backgroundColor": "#0B0E14",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "DeskHub sesli komutları için mikrofon erişimi gerekir."
+        }
+      ]
+    ]
+  }
+}

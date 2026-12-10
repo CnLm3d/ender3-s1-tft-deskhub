@@ -1,158 +1,185 @@
-# Ender 3 S1 TFT DeskHub (`v1.0.0`) — ESP32 Bilgi İstasyonu, MP3 İnternet Radyosu & WLED
+# Ender 3 S1 TFT DeskHub (`v2.0.0`) — ESP MUSE Proto & ESP32 AI Bilgi İstasyonu, MP3 Radyo, WLED & Mobil Uygulama
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Platform-ESP32%20DevKit%20(Arduino)-00979D?style=for-the-badge&logo=espressif" alt="ESP32">
-  <img src="https://img.shields.io/badge/Ekran-Ender%203%20S1%20TJC4827X243__011N-3893FF?style=for-the-badge" alt="TJC4827X243_011N">
+  <img src="https://img.shields.io/badge/Amiral%20Gemisi-ESP%20MUSE%20Proto%20v1.5%20(PSRAM)-00C2D1?style=for-the-badge&logo=espressif" alt="ESP MUSE Proto v1.5">
+  <img src="https://img.shields.io/badge/Klasik%20Hedef-ESP32%20DevKit%20%2B%20PCM5102A-00979D?style=for-the-badge" alt="ESP32 DevKit">
+  <img src="https://img.shields.io/badge/AI%20Sesli%20Asistan-OpenAI%20%2B%20Gemini%20TTS-8B5CF6?style=for-the-badge" alt="AI Assistant">
+  <img src="https://img.shields.io/badge/Mobil%20Uygulama-Expo%20iOS%20%26%20Android-2563EB?style=for-the-badge" alt="Expo Mobile App">
   <img src="https://img.shields.io/badge/UART-921600%20Baud%20USART%20HMI%20X2-2DD264?style=for-the-badge" alt="921600 Baud">
-  <img src="https://img.shields.io/badge/Radyo-PCM5102A%20I2S%20MP3-1DB954?style=for-the-badge" alt="PCM5102A Radio">
-  <img src="https://img.shields.io/badge/LED-WS2812B%20(1--60)%20%2B%2016%20WLED-FFA400?style=for-the-badge" alt="WS2812B WLED">
-  <img src="https://img.shields.io/badge/OTA-Wi--Fi%20%26%20GitHub%20OTA%20v1.0.0-A870FF?style=for-the-badge" alt="OTA">
+  <img src="https://img.shields.io/badge/Release-v2.0.0%20OTA%20%26%20WebFlasher-FFA400?style=for-the-badge" alt="v2.0.0">
 </p>
 
-Creality **Ender 3 S1** yazıcılardan çıkan **4.3" `480×272` (`TJC4827X243_011N` / `P04`)** rotary encoder'lı ekran modülünü, stok DWIN kısıtlarını aşarak **özel `USART HMI X2` (.tft) + `921600` baud UART** üzerinden **ESP32** ile tam zamanlı masaüstü bilgi istasyonuna, **PCM5102A I2S MP3 İnternet Radyosuna** ve **WS2812B WLED Ambilight** kontrolcüsüne dönüştüren eksiksiz açık kaynak proje.
+Creality **Ender 3 S1** yazıcılardan çıkan **4.3" `480×272` (`TJC4827X243_011N` / `P04`)** rotary encoder'lı ekran modülünü, stok DWIN kısıtlarını aşarak **özel `USART HMI X2` (`.tft`) + `921600` baud UART** üzerinden **RaspiAudio ESP MUSE Proto v1.5** (veya klasik **ESP32 DevKit + PCM5102A**) ile **Sesli Yapay Zeka Asistanına**, **MP3 İnternet Radyosuna**, **Doğal Stereo VU Metreli WLED Ambilight** kontrolcüsüne ve **iOS/Android Yerel Ağ Uygulamasına** dönüştüren eksiksiz açık kaynak proje.
 
-> 🌐 **[İnteraktif Wiki, Adım Adım Devre Kurulum Animasyonu & Tek Tıkla USB Web Flasher → `cnlm3d.github.io/ender3-s1-tft-deskhub`](https://cnlm3d.github.io/ender3-s1-tft-deskhub/)**
-> Chrome veya Microsoft Edge üzerinden derleme yapmadan doğrudan USB kablosuyla ESP32 yazılımını yükleyebilir, etkileşimli kablo şemasını adım adım izleyebilirsiniz.
-
----
-
-## Canlı Animasyonlar (480×272 Gerçek Varlıklar)
-
-| Yaprak Saat (8-Adımlı Mekanik Katlanma) | Mario Saat (12-Kare Zıplama & Altın) | Tetris Saat (Parlak 3B Tetromino Düşüşü) |
-|:---:|:---:|:---:|
-| ![Yaprak Saat Animasyonu](docs/media/anim_flip_clock.gif) | ![Mario Saat Animasyonu](docs/media/anim_mario_clock.gif) | ![Tetris Saat Animasyonu](docs/media/anim_tetris_clock.gif) |
+> 🌐 **[İnteraktif `v2.0.0` Wiki, Adım Adım Devre Kurulumu & Tek Tıkla USB Web Flasher → `cnlm3d.github.io/ender3-s1-tft-deskhub`](https://cnlm3d.github.io/ender3-s1-tft-deskhub/)**
+> Chrome veya Microsoft Edge üzerinden derleme yapmadan doğrudan USB kablosuyla hem **ESP MUSE Proto v1.5** hem de **ESP32 DevKit** yazılımını yükleyebilir, kablo şemasını adım adım inceleyebilirsiniz.
 
 ---
 
-## Öne Çıkan Özellikler
+## `v2.0.0` Yenilikleri — ESP MUSE Proto v1.5 Amiral Gemisi
 
-### 1. 5 Farklı Saat Teması (Stüdyo PNG + Donanım Hızlandırmalı Çizim)
-1. **Yaprak Saat (Flip Clock):** 8 adımlı mekanik katlanma ve orta menteşe parlaması (`animateFlipCardTjc`), sayfa açılışında 350 ms sonra otomatik önizleme, 60 sn dikey bar, Türkçe tarih + sıcaklık alt şeridi.
-2. **Nixie Tüp (IN-18):** Gerçekçi cam tüp fotoğraf/PNG varlıkları (`14..24`), sıcak neon parıltı ve çift nokta göstergesi.
-3. **Dijital 7-Segment LED:** Saniye rakamlı yüksek kontrastlı camgöbeği LED (Aydınlık modda klasik Casio-LCD görünümü).
-4. **Mario Saat:** Orijinal oranlı `62×62` `?` blokları ve arka plan (`00..13`); dakika değişiminde 12 kare parabolik zıplama, kutu vuruşu ve zıplayan altın animasyonu.
-5. **Tetris Saat:** Her değişen haneyi `18×18` parlak 3B Tetromino bloklarını yukarıdan düşürerek oluşturan sahne (`25..31`) ve sağda canlı `SONRAKI` parça kutusu.
+`v2.0.0` sürümüyle birlikte **RaspiAudio ESP MUSE Proto v1.5** (`ESP32-WROVER + PSRAM`, dahili `MAX98357A` amfi/hoparlör, dahili I2S MEMS mikrofon, NeoPixel + LiPo pil ölçümü) projenin **varsayılan ana donanım platformu** (`muse_proto_ender3s1`) haline getirildi:
 
-![5 Saat Teması](docs/media/clock_themes_all.png)
-
-### 2. Bilgi, Medya ve Akıllı Kontrol Sayfaları
-- **Hava Durumu (Open-Meteo):** Güncel sıcaklık, durum, hissedilen, nem (`%`), rüzgar (`km/s`), anti-aliased hava ikonları (`32..39`) ve 4 günlük özet; tıkla → **24 saatlik saatlik tahmin grafiği**.
-- **Piyasa (TCMB & Altın):** `USD/TRY`, `EUR/TRY`, `GBP/TRY`, `Gram Altın` (24 Ayar) ve `Ons Altın` (`XAU/USD`) otomatik/manuel satır vurgusu ve `%` değişim rozetleri.
-- **Dünya Saatleri:** Ayarlanabilir 4 şehir için canlı saat, gündüz/gece göstergesi ve `Bugün / Yarın / Dün • UTC+...`.
-- **3 Bağımsız Alarm:** `Her Gün / Hafta İçi / Hafta Sonu`, dahili buzzer veya I2S melodi, ekranda yanıp sönen `DURDUR` / `5 DK ERTELE`.
-- **Google Haberler TR RSS:** 5 kategori (`Gündem, Teknoloji, Ekonomi, Bilim, Spor`), otomatik kaydırma.
-- **İnternet Radyosu (`PCM5102A` I2S + `libhelix` MP3):** 8 varsayılan + Web UI'dan **16 kanala kadar** özel MP3/ICY akışı, canlı 16 segment stereo VU metre, encoder ses ayarı.
-- **Sistem Ayarları, Gece Modu & OTA:** Wi-Fi Portalı, Aydınlık/Karanlık tema, akıllı `15 dk + 45/45 sn` oto döngü, `0°/180°` yön çevirme ve cihaz içi **GitHub HTTPS OTA** güncellemesi.
-
-![Tüm Sayfalar](docs/media/pages_showcase.png)
+| Yenilik | Özet Yetenek |
+|:---|:---|
+| 🎙️ **AI Bas-Konuş & Sesli Yanıt (OpenAI + Gemini)** | Dahili mikrofondan veya iOS/Android uygulamadan bas-konuş sesli soru; **Gemini `ListModels` otomatik model keşfi** + **OpenAI GPT/TTS** veya **Gemini Flash + Flash-TTS** ile hem ekranda yazılı özet hem hoparlörden sesli yanıt. Cihaz komutlarıyla radyo, alarm, LED ve saat teması sesle kontrol edilir. |
+| 🎚️ **Gerçek Pre-Volume dBFS Stereo VU & Otomatik WLED** | Ses düzeyi %5'te de olsa hoparlör sesinden bağımsız **RMS dBFS** dinamikleriyle ortadan-dışa (`center-out`) stereo VU metre. Radyo çalarken WLED otomatik VU moda geçer, radyo durunca Web UI'da seçili efekti geri yükler. |
+| ⏰ **Radyolu Fade-In Alarm, Brifing & Konuşan Saat** | Her alarm için özel zil veya seçili **radyo kanalı (`%20 → %100` `120 sn` yumuşak artış)**. Alarm durdurulduğunda **`%70` sesle karşılama + hava/piyasa/haber günlük brifingi**. Ayarlanan saat aralığında saat başı zil + sesli saat bildirimi (`Konuşan Saat`). |
+| 📱 **iOS & Android Mobil Uygulama (`mobile/`)** | Expo SDK 58 (React Native TypeScript) yerel ağ uygulaması: canlı durum paneli, radyo & 16 kanal yönetimi, telefondan sesli bas-konuş AI komutu (`POST /api/ai/audio`), WLED efektleri, alarm, parlaklık ve Wi-Fi yönetimi. |
+| 📡 **Çoklu Wi-Fi Hafızası (`6` Ağ + RSSI Failover)** | Ev/ofis arasında taşırken tekrar kurulum istemez. **`6` adede kadar** ağı NVS'te saklar, açılışta RSSI sinyaline göre en güçlü bilinen ağa bağlanır, bağlantı düşerse arka planda sıradakine geçer. |
+| 🎛️ **3 Harici Fiziksel Buton & 3D Buton Kaidesi** | Aktif-LOW (`INPUT_PULLUP`) **`VOL+` (`GPIO 14`)**, **`VOL−` (`GPIO 13`)** ve global **`AI Bas-Konuş` (`GPIO 0`)** pinleri (`Web UI` üzerinden değiştirilebilir) + [`enclosure/button_pod/`](enclosure/button_pod/README.md) altında **Tasarım A** desteksiz 3D kaide STL seti. |
+| 💡 **Ekran Parlaklık Ayarı & Donanım Testi** | TJC ekran arka ışığı (`dim=`) Web UI ve mobilden ayarlanır; saf donanım doğrulama için ayrı `muse_proto_hwtest` PlatformIO hedefi içerir. |
 
 ---
 
-## Geliştirme Süreci: Stok Creality DWIN → `921600` Baud USART HMI X2
+## Donanım ve Bağlantı Haritaları
 
-Bu projenin arkasındaki tüm mühendislik ve tersine mühendislik yolculuğu:
+### 1. Önerilen Platform: RaspiAudio ESP MUSE Proto v1.5 (`muse_proto_ender3s1`)
 
-![DWIN vs USART HMI Dönüşümü](docs/media/dev_journey_before_after.png)
+`ESP MUSE Proto` kartında **I2S amfi (`MAX98357A`)**, **I2S mikrofon**, **NeoPixel (`GPIO 22`)** ve **pil ölçümü (`GPIO 33`)** kart üzerinde hazır gelir. Ender 3 S1 ekranına, harici WLED şeridine ve fiziksel butonlara yalnızca şu kablolar bağlanır:
 
-1. **Stok Creality DWIN Sınırı:** Orijinal ekran `115200` baud DWIN ikili protokolü (`0xAA ... CC 33 C3 3C`) çalıştırıyordu; donanım `272×480` dikey yön kilitliydi ve canlı yetenek taramasında `0x23 ICON_Show` ile yerel yüksek çözünürlüklü fontlar reddediliyordu. Yalnızca yazılımsal piksel döndürme ve küçük bit-harita fontlarıyla çerçeve çizimi ~250–500 ms sürüyordu.
-2. **Özgürlük — `TJC4827X243_011` USART HMI X2 Geçişi:** Ekranın arka yüzündeki MicroSD yuvası üzerinden temiz bir Nextion/TJC `TJC4827X243_011` X2 `.tft` yazılımı yüklendiğinde ekran doğal `480×272` yatay moda ve `FF FF FF` sonlandırıcılı donanım hızlandırmalı komut setine geçti (`cls`, `fill`, `draw`, `pic`, `picq`, `xstr`).
-3. **Otomatik Çoklu-Baud El Sıkışma (`9600 → 921600`):** Yeni `.tft` ilk açılışta `9600` baud başlasa bile ESP32 sürücüsü ([`tjc_display.cpp`](src/tjc_display.cpp)) açılışta `{921600, 256000, 115200, 9600, 57600, 38400}` hızlarını tarayıp ekranı tespit eder ve tek adımda **`baud=921600`** hızına çıkarır (`[TJC] init handshake=OK baud=921600 model='TJC4827X243_011N'`). Kare çizim süresi **`98 ms` → `3–20 ms`** seviyesine düşmüştür.
-4. **40 Stüdyo PNG + `24,1 MB → 513 KB` UTF-8 Font Optimizasyonu:**
-   - [`tools/gen_tjc_assets.py`](tools/gen_tjc_assets.py) betiği ile Mario, IN-18 Nixie, 3B Tetris ve anti-aliased hava durumu simgeleri (`00..39`) üretildi.
-   - İlk font denemesinde tüm Unicode aralığı (`56.338` karakter) seçildiği için `.tft` dosyası **`24,1 MB`** olmuş ve ekranın 8 MB flash'ında `files is too large` hatası vermiştir.
-   - `字库制作工具` üzerinde yalnızca ilk 3 Latin/Türkçe bloğu (**`01` + `02` + `03` = `384` karakter**, `utf-8`) seçilerek 4 font toplamda ~22 KB'a indirildi ve final `deskhub.tft` **`513 KB`** olarak sorunsuz yüklendi.
+| Pin / İşlev | ESP MUSE Proto Pini | Karşı Taraf / Not |
+|:---|:---:|:---|
+| **Ekran Güç (`VCC` / `GND`)** | `5V / VBUS` & `GND` | Ender 3 S1 10-Pin IDC `VCC` & `GND` (Ortak şase şarttır) |
+| **Ekran UART TX (`Ekran RX`)** | **`GPIO 4`** (`TX2`) | 10-Pin IDC `RX` pini (`921600` baud çapraz bağlantı) |
+| **Ekran UART RX (`Ekran TX`)** | **`GPIO 36`** (`RX2` — input-only) | 10-Pin IDC `TX` pini |
+| **Rotary Encoder `A` / `B`** | **`GPIO 18`** / **`GPIO 19`** | 10-Pin IDC `A` & `B` pinleri (`TJC_ENCODER_REVERSE=0`) |
+| **Rotary Encoder Buton (`ENT`)** | **`GPIO 32`** | 10-Pin IDC `ENT` pini |
+| **Harici `WS2812B` WLED Şeridi** | **`GPIO 27`** *(Web UI'dan seçilebilir)* | `VLED/5V` besleme + `330Ω` direnç önerilir (16–60 LED; dahili NeoPixel: `GPIO 22`) |
+| **Harici Butonlar (`VOL+` / `VOL−` / `AI PTT`)** | **`GPIO 14`** / **`GPIO 13`** / **`GPIO 0`** | Diğer uç `GND`'ye bağlanır (`INPUT_PULLUP`, 3D buton kaidesi ile uyumlu) |
+| **Kart İçi Sabit Pinler** | `5, 25, 26` (`I2S`), `21, 23` (`Amp`), `35` (`Mic`), `33` (`Bat`) | Kodda hazır tanımlıdır — harici kablo çekilmez |
 
-![UTF-8 384 Karakter Font Seçimi](docs/media/usart_hmi_fonts_guide.png)
-
-5. **Canlı Saha Testi Düzeltmeleri (`f299da4`):** Gerçek cihaz testinden sonra Yaprak Saat 8 adımlı gerçekçi mekanik katlanma animasyonu, Hava Durumu 4-satır taşma önleyici kart düzeni ve `Alarm / Haber / Radyo` sayfaları için **Tek Tıkla Kontrol Aç (`AKTİF`) + Basılı Tut & Sola Çevir (`PRESS_CCW`) ile Çık** ergonomisi eklendi.
-
-> Detaylı teknik notlar ve adım adım geliştirme günlüğü için: [Geliştirme Günlüğü Wiki](docs/wiki/Gelistirme-Sureci.md)
+| ESP MUSE Proto v1.5 Pinout | Harici WLED Şerit Bağlantısı |
+|:---:|:---:|
+| ![MUSE Proto v1.5 Pinout](docs/media/muse_proto_v15_pinout.png) | ![MUSE Proto WLED Şeması](docs/media/muse_proto_v15_wled.png) |
 
 ---
 
-## Donanım ve 10-Pin IDC Bağlantı Haritası
+### 2. Klasik Platform: ESP32 DevKit + Opsiyonel PCM5102A (`esp32dev_ender3s1`)
 
-Ender 3 S1 ekranının arka yüzündeki standart **2×5 10-Pin IDC** soketi ekranı, rotary encoder'ı ve buzzer'ı tek kabloda toplar:
+Standart 30/38-pin **ESP32 DevKit** kullanan kurulumlar tam destekle devam etmektedir. Ender 3 S1 ekranın arka yüzündeki **2×5 10-Pin IDC** soket doğrudan bağlanır:
 
 ![PCB Arka Yüz ve Pinout](docs/media/pcb_back_pinout.png)
 
-### Zorunlu Bağlantılar (Ekran + Rotary Encoder + Buzzer)
-
 | Ekran 10-Pin IDC | İşlev | ESP32 DevKit Pini | Not |
 |:---:|:---|:---:|:---|
-| **`VCC`** | Ana Besleme | **`VIN` / `5V`** | Ekran regülatörü `5–12V` destekler |
-| **`GND`** | Ortak Toprak | **`GND`** | ESP32 ve tüm modüllerle ortak şase |
-| **`TX`** | Ekran UART Çıkışı | **`GPIO 16` (`RX2`)** | Çapraz bağlantı (`921600` baud) |
-| **`RX`** | Ekran UART Girişi | **`GPIO 17` (`TX2`)** | Çapraz bağlantı (`3.3V TTL`) |
-| **`A`** | Rotary Encoder A | **`GPIO 18`** | `IRAM_ATTR` quadrature kesme |
-| **`B`** | Rotary Encoder B | **`GPIO 19`** | `IRAM_ATTR` quadrature kesme |
-| **`ENT`** | Encoder Buton | **`GPIO 23`** | `CLICK` / `2x` / `PRESS+CCW` / `LONG` |
+| **`VCC`** / **`GND`** | Besleme | **`VIN` / `5V`** & **`GND`** | Ekran regülatörü `5–12V` destekler |
+| **`TX`** / **`RX`** | UART2 (`921600` Baud) | **`GPIO 16` (`RX2`)** / **`GPIO 17` (`TX2`)** | Çapraz bağlantı (`TX ↔ RX2`, `RX ↔ TX2`) |
+| **`A`** / **`B`** / **`ENT`** | Rotary Encoder | **`GPIO 18`** / **`GPIO 19`** / **`GPIO 23`** | `IRAM_ATTR` kesmeli okuma |
 | **`BEEP`** | Dahili Buzzer | **`GPIO 27`** | Tuş sesi + alarm tonu |
-
-### Opsiyonel Modüller (İnternet Radyosu & Ambilight LED)
-
-| Modül | Pin / Bağlantı | ESP32 DevKit Pini | Açıklama |
-|:---|:---|:---:|:---|
-| **PCM5102A DAC** | `BCK` / `LCK` / `DIN` | `GPIO 26` / `GPIO 25` / `GPIO 22` | `XSMT → 3.3V`, kulaklık/hoparlör MP3 çıkışı |
-| **WS2812B LED** | `DIN` (`330Ω` önerilir) | **`GPIO 4`** | 1–60 LED (`+5V` / `GND`), 16 WLED efekti |
+| **PCM5102A DAC** *(Opsiyonel)* | `BCK` / `LCK` / `DIN` | **`GPIO 26`** / **`GPIO 25`** / **`GPIO 22`** | `XSMT → 3.3V`, I2S MP3 çıkışı |
+| **WS2812B LED** *(Opsiyonel)* | `DIN` (`330Ω`) | **`GPIO 4`** | 1–60 LED (`+5V` / `GND`), 16 WLED efekti |
 
 ![Sistem Bağlantı Şeması](docs/media/wiring_diagram.png)
 
 ---
 
-## Rotary Encoder Kontrol Kılavuzu
+## Canlı Animasyonlar & 5 Farklı Saat Teması (`480×272`)
 
+| Yaprak Saat (8-Adımlı Mekanik Katlanma) | Mario Saat (12-Kare Zıplama & Altın) | Tetris Saat (Parlak 3B Tetromino Düşüşü) |
+|:---:|:---:|:---:|
+| ![Yaprak Saat Animasyonu](docs/media/anim_flip_clock.gif) | ![Mario Saat Animasyonu](docs/media/anim_mario_clock.gif) | ![Tetris Saat Animasyonu](docs/media/anim_tetris_clock.gif) |
+
+1. **Yaprak Saat (Flip Clock):** 8 adımlı mekanik katlanma ve menteşe parlaması, 60 sn bar, Türkçe tarih + sıcaklık alt şeridi.
+2. **Nixie Tüp (IN-18):** Gerçekçi cam tüp fotoğraf/PNG varlıkları (`14..24`), sıcak neon parıltı ve çift nokta göstergesi.
+3. **Dijital 7-Segment LED:** Saniye rakamlı camgöbeği LED (Aydınlık modda klasik Casio-LCD görünümü).
+4. **Mario Saat:** Orijinal oranlı `62×62` `?` blokları (`00..13`), dakika değişiminde zıplama ve altın animasyonu.
+5. **Tetris Saat:** Her değişen haneyi `18×18` 3B Tetromino bloklarıyla oluşturan sahne (`25..31`) + canlı `SONRAKI` kutusu.
+
+![5 Saat Teması](docs/media/clock_themes_all.png)
+
+### Bilgi, Medya ve Akıllı Kontrol Sayfaları
+- **Hava Durumu (Open-Meteo):** Güncel sıcaklık, hissedilen, nem, rüzgar, anti-aliased ikonlar (`32..39`), 4 günlük özet ve **24 saatlik saatlik tahmin grafiği**.
+- **Piyasa (TCMB & Altın):** `USD/TRY`, `EUR/TRY`, `GBP/TRY`, `Gram Altın` ve `Ons Altın` + `%` değişim rozetleri.
+- **Dünya Saatleri & Haberler:** Ayarlanabilir 4 şehir + 5 kategorili Google Haberler TR RSS (`Gündem, Teknoloji, Ekonomi, Bilim, Spor`).
+- **3 Bağımsız Alarm + Radyo + Konuşan Saat:** Her alarmda buzzer veya radyo kanalı (`%20 → %100` fade-in), durdurunca `%70` günlük brifing, gece sessizliği korumalı saat başı sesli anons.
+- **İnternet Radyosu (`libhelix` MP3):** 8 varsayılan + Web UI / Mobil Uygulamadan **16 kanala kadar** özel MP3/ICY akışı, stereo VU metre ve AI Asistan sayfası.
+
+![Tüm Sayfalar](docs/media/pages_showcase.png)
+
+---
+
+## Geliştirme Süreci: Stok DWIN → `921600` Baud USART HMI X2 → MUSE Proto AI
+
+![DWIN vs USART HMI Dönüşümü](docs/media/dev_journey_before_after.png)
+
+1. **Stok Creality DWIN Sınırları:** Orijinal ekran `115200` baud ikili DWIN protokolüyle `272×480` dikey yöne kilitliydi ve font/ikon çizimi ~250–500 ms sürüyordu.
+2. **`TJC4827X243_011` USART HMI X2 + `921600` Baud:** Ekran arka MicroSD yuvasına yüklenen `.tft` ile doğal `480×272` yatay moda geçildi (`3–20 ms` çizim); ESP32 açılışta `9600 → 921600` baud el sıkışmasını otomatik yapar.
+3. **`24,1 MB → 513 KB` UTF-8 Font Optimizasyonu:** `01 + 02 + 03` (**`384` karakter**, `utf-8`) Latin/Türkçe blokları seçilerek 40 stüdyo PNG varlıklı final `deskhub.tft` **`513 KB`** boyutuna indirildi ([Detaylı Rehber](docs/wiki/USART-HMI-TFT-Derleme.md)).
+4. **`v2.0.0` MUSE Proto + AI Mimarisi:** `ESP32-WROVER` PSRAM üzerinde mikrofon kaydı, HTTPS Gemini/OpenAI JSON/TTS streaming, otomatik WLED VU önceliği ve 512 KB PSRAM ses upload endpoint'i (`/api/ai/audio`) eklendi ([Geliştirme Günlüğü](docs/wiki/Gelistirme-Sureci.md)).
+
+![UTF-8 384 Karakter Font Seçimi](docs/media/usart_hmi_fonts_guide.png)
+
+---
+
+## Kontrol Kılavuzu (Rotary Encoder + Harici Butonlar)
+
+### Rotary Encoder
 | Bulunulan Ekran | Çevirme (`CW / CCW`) | Tek Tık (`CLICK`) | Çift Tık (`2x`) | Basılı Tut + Sola (`PRESS_CCW`) | Uzun Bas (`LONG`) |
 |:---|:---|:---|:---|:---|:---|
-| **Saat / Hava / Piyasa / Dünya** | Doğrudan Sayfa Değiş | Saat: Tema Değiş • Hava: 24s Grafik • Piyasa: Yenile | Saat: Gece Modu • Piyasa: Satır Vurgu | — | **Ana Menü** |
+| **Saat / Hava / Piyasa / Dünya** | Doğrudan Sayfa Değiş | Saat: Tema • Hava: 24s • Piyasa: Yenile | Saat: Gece Modu • Piyasa: Satır | — | **Ana Menü** |
 | **Alarm / Haber / Radyo** *(Pasif)* | Doğrudan Sayfa Değiş | **Sayfa Kontrolünü Aç (`AKTİF`)** | — | — | **Ana Menü** |
-| **Alarmlar** *(`AKTİF`)* | Alarm Seç (`1..3`) | Aç / Kapa (`AÇIK` / `KAPALI`) | Alarm Saati Düzenle | **Kontrolden Çık** *(pasif moda dön)* | Ana Menü |
-| **Haberler** *(`AKTİF`)* | Haberler Arası Gez | Kategori Değiştir | Yenile | **Kontrolden Çık** | Ana Menü |
-| **İnternet Radyosu** *(`AKTİF`)* | Kanal Seç / Ses Ayarla | Çal / Durdur *(veya Ses Modundan Çık)* | **Ses Modunu Aç/Kapat** | **Kontrolden Çık** | Ana Menü |
-| **Ana Menü / Ayarlar** | İmleç Hareketi | Seç / Değiştir | Menü: Hızlı Tema • Ayar: Saat | — | Saat / Menü |
+| **Alarmlar / Haberler** *(`AKTİF`)* | Seçim / Gezinti | Aç-Kapa / Kategori | Saat Düzenle / Yenile | **Kontrolden Çık** | Ana Menü |
+| **İnternet Radyosu** *(`AKTİF`)* | Kanal Seç / Ses Ayarla | Çal / Durdur | **Ses Modunu Aç/Kapat** | **Kontrolden Çık** | Ana Menü |
+| **AI Sesli Asistan** | — | **Basılı Tutup Konuş** | — | **Ana Ekrana Çık** | Ana Menü |
 
-> 💡 **İlk Kurulum / Wi-Fi Sıfırlama:** Cihaz açılırken **Encoder butonuna** veya ESP32 üzerindeki **BOOT (`GPIO 0`)** tuşuna ~1.5 sn basılı tutun → `ESP32-DeskHub` Wi-Fi kurulum portalı açılır (`192.168.4.1`).
+### Harici Butonlar (`MUSE Proto` Varsayılan / Yapılandırılabilir)
+- **`VOL+` (`GPIO 14`):** Hangi ekranda olursa olsun sesi artırır (basılı tutunca seri artış).
+- **`VOL−` (`GPIO 13`):** Sesi azaltır.
+- **`AI PTT` (`GPIO 0`):** Herhangi bir ekrandayken basılı tutulduğunda AI Sesli Asistanı başlatıp mikrofonu dinler.
+
+> 💡 **Çoklu Wi-Fi & Kurulum Portalı:** Cihaz açılışta kayıtlı `6` Wi-Fi ağı arasından en güçlü (`RSSI`) olana otomatik bağlanır. Açılırken **Encoder butonuna** veya **`BOOT` (`GPIO 0`)** tuşuna ~1.5 sn basılı tutarsanız `ESP32-DeskHub` kurulum portalı açılır (`192.168.4.1`).
 
 ---
 
 ## Hızlı Kurulum (2 Adım)
 
-### Adım 1 — ESP32 Firmware Yükleme (Önerilen: Tarayıcıdan Tek Tık)
-1. **[USB Web Flasher & Wiki](https://cnlm3d.github.io/ender3-s1-tft-deskhub/#flasher)** sayfasını **Chrome** veya **Edge** ile açın.
-2. ESP32'yi USB kablosuyla bağlayın → **"USB ile Tarayıcıdan Yükle"** butonuna tıklayın (`*_FULL_USB_0x0.bin` `0x0` adresinden Bootloader + Partition + Uygulama olarak yazılır).
-3. İsterseniz [Releases v1.0.0](https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/tag/v1.0.0) içinden `.bin` dosyalarını indirip `esptool` veya Web UI OTA (`/api/ota`) ile de yükleyebilirsiniz.
+### Adım 1 — ESP Firmware Yükleme (En Hızlı: Tarayıcıdan Tek Tık)
+1. **[USB Web Flasher & `v2.0.0` Wiki](https://cnlm3d.github.io/ender3-s1-tft-deskhub/#flasher)** sayfasını **Chrome** veya **Edge** ile açın.
+2. Kartınızı seçin (**ESP MUSE Proto v1.5** veya **ESP32 DevKit**) → USB ile bağlayıp **"USB ile Tarayıcıdan Yükle"** butonuna tıklayın.
+3. Hazır ikili dosyaları indirmek isterseniz **[GitHub Releases `v2.0.0`](https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/tag/v2.0.0)** sayfasından doğrudan `FULL_USB_0x0.bin`, `OTA.bin`, `deskhub.tft` ve `STL` paketini alabilirsiniz.
 
-### Adım 2 — Ekran `.tft` Yazılımını Yükleme (Sadece 1 Kez — 10 Saniye!)
-1. **En Hızlı Yol (Derleme Gerektirmez):** Doğrudan [`tjc_hmi/deskhub.tft`](tjc_hmi/deskhub.tft) dosyasını (veya [Releases v1.0.0](https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/tag/v1.0.0) içinden `deskhub.tft` — `513 KB`) indirin.
-2. Boş **FAT32 microSD** kartın ana dizinine `deskhub.tft` dosyasını kopyalayın (kartta başka `.tft` olmasın) ve ekranın arka yuvasına takıp güç verin.
-3. Ekranda **`Update Successed`** yazısı çıkınca gücü kesin, **SD kartı çıkarın** ve tekrar açın.
-
-> 🛠️ **Özelleştirmek İsteyenler İçin:** [Releases v1.0.0](https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/tag/v1.0.0) içindeki **`USARTHMIsetup_1.68.3.zip`** kurulum paketini indirip repodaki [`tjc_hmi/deskhub.HMI`](tjc_hmi/deskhub.HMI) projesini düzenleyebilirsiniz ([Detaylı Rehber](docs/wiki/USART-HMI-TFT-Derleme.md)).
+### Adım 2 — Ekran `.tft` Yazılımını Yükleme (Sadece 1 Kez — 10 Saniye)
+1. Doğrudan [`tjc_hmi/deskhub.tft`](tjc_hmi/deskhub.tft) dosyasını (veya Releases'tan `deskhub.tft` — `513 KB`) indirin.
+2. Boş **FAT32 microSD** kartın ana dizinine kopyalayıp ekranın arka yuvasına takın ve güç verin.
+3. Ekranda **`Update Successed`** çıkınca gücü kesin, **SD kartı çıkarın** ve tekrar açın.
 
 ---
 
-## 3D Baskı Masaüstü Kasa (`enclosure/`)
+## iOS & Android Mobil Uygulama (`mobile/`)
 
-Ender 3 S1 `4.3"` ekranını + ESP32 DevKit kartını şık, panjur havalandırmalı bir masaüstü istasyonuna dönüştüren 3 parçalı STL seti:
+Yerel Wi-Fi ağı (`deskhub.local` veya cihaz IP'si) üzerinden DeskHub'ı yöneten açık kaynak **Expo SDK 58 (React Native TypeScript)** uygulaması:
+- **Panel:** Canlı durum, parlaklık (`dim`), ekran döndürme, tarih/saat/şehir kontrolü.
+- **Radyo & WLED:** Tek tıkla kanal değiştirme, kanal ekleme/silme, 16 WLED efekti, renk ve VU metre önceliği.
+- **Telefondan AI Bas-Konuş:** Telefon mikrofonuyla basılı tutup konuştuğunuz ses (`POST /api/ai/audio`) doğrudan DeskHub'a gider ve yanıt hoparlörden okunur.
+- **Ayarlar:** `6` ağlı Wi-Fi yönetimi, harici GPIO buton atamaları, 3 alarm (radyolu fade-in + brifing) ve Konuşan Saat ayarları.
 
-![3D Baskı Kasa Önizleme](docs/media/enclosure_preview.png)
+```bash
+cd mobile
+npm install
+npx expo start
+```
 
-| Dosya | Parça | Boyut (`X × Y × Z`) | Önerilen Baskı |
-|:---|:---|:---:|:---|
-| [`enclosure/ender3_s1_tft_case.stl`](enclosure/ender3_s1_tft_case.stl) | Ana Gövde | `157.5 × 91.5 × 60.0 mm` | PLA / PETG, `0.2 mm`, `%15–20` |
-| [`enclosure/ender3_s1_tft_case_lid.stl`](enclosure/ender3_s1_tft_case_lid.stl) | Arka Kapak | `152.5 × 85.5 × 2.4 mm` | Düz yatırarak, `0.2 mm` |
-| [`enclosure/ender3_s1_tft_base.stl`](enclosure/ender3_s1_tft_base.stl) | Masaüstü Taban | `139.5 × 17.4 × 57.0 mm` | `0.2 mm`, `%20` dolgu |
+---
 
-- **Toplam Kasa + Taban Boyutu:** `157.5 × 108 × 60 mm` • **Paket İndir:** [Releases v1.0.0 (`ender3_s1_deskhub_enclosure_stl_v1.0.0.zip`)](https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/tag/v1.0.0) • [Kasa Detayları](enclosure/README.md)
+## 3D Baskı Masaüstü Kasa & Tasarım A Buton Kaidesi (`enclosure/`)
+
+| Ana Kasa Seti (`157.5 × 108 × 60 mm`) | Yeni: Tasarım A Kasa Üstü Buton Kaidesi (`136 × 30 × 10.5 mm`) |
+|:---:|:---:|
+| ![3D Baskı Kasa Önizleme](docs/media/enclosure_preview.png) | ![Tasarım A Buton Kaidesi](docs/media/button_pod_preview.png) |
+
+- **Ana Kasa ([`enclosure/`](enclosure/README.md)):** `ender3_s1_tft_case.stl`, `ender3_s1_tft_case_lid.stl`, `ender3_s1_tft_base.stl` (`0.2 mm`, destek yok/minimal).
+- **Yeni — Kasa Üstü 3 Tuşlu Buton Kaidesi ([`enclosure/button_pod/`](enclosure/button_pod/README.md)):** `3 adet 6×6×3.1 mm` 4 bacaklı SMD switch (`VOL−`, `VOL+`, `AI Bas-Konuş`) için **PCB gerektirmeyen**, **sıfır destekli** Tasarım A STL seti (`deskhub_pod_base.stl`, `deskhub_pod_top.stl`, `deskhub_caps_set.stl`, `deskhub_ai_accent_ring.stl`) + parametrik [`generate_button_pod.py`](enclosure/button_pod/generate_button_pod.py).
+- **Tüm STL Paketi:** [Releases `v2.0.0` (`ender3_s1_deskhub_enclosure_and_button_pod_stl_v2.0.0.zip`)](https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/tag/v2.0.0)
 
 ---
 
 ## Web Kontrol Paneli (`http://deskhub.local`)
 
-ESP32 Wi-Fi ağına bağlandıktan sonra aynı ağdaki bilgisayar/telefondan **`http://deskhub.local`** (veya **Ayarlar** menüsündeki yerel IP) üzerinden açılır:
-- **Radyo:** Canlı şarkı takibi, ses kontrolü, 16 özel MP3 kanalı ekleme/silme
-- **WS2812B LED:** `1–60` LED, 16 WLED efekti, hız/parlaklık, pin seçimi (`GPIO 4` / `GPIO 1`)
-- **Sistem:** 5 saat teması, 81 il & koordinat seçimi, 3 alarm, 4 dünya şehri, oto döngü, ekran döndürme, tarayıcıdan `.bin` OTA ve GitHub güncelleme denetimi.
+Aynı ağdaki tarayıcıdan açılan yerleşik panel:
+- **Radyo & WLED:** `16` MP3 kanalı, `1–60` LED, `16` WLED efekti, pin seçimi (`GPIO 27` / `GPIO 22` / `GPIO 4` / `GPIO 1`).
+- **AI Asistan & Ses:** Gemini / OpenAI API anahtarı, sesli/yazılı yanıt modu, saat başı anons aralığı.
+- **Sistem & Ağ:** Çoklu Wi-Fi listesi (`6` ağ), `81` il & saat dilimi, `3` radyo/brifing alarmı, ekran parlaklığı (`dim`), harici buton pinleri, `.bin` OTA ve GitHub güncelleme denetimi.
 
 ---
 
@@ -161,8 +188,16 @@ ESP32 Wi-Fi ağına bağlandıktan sonra aynı ağdaki bilgisayar/telefondan **`
 ```bash
 git clone https://github.com/CnLm3d/ender3-s1-tft-deskhub.git
 cd ender3-s1-tft-deskhub
-pio run -e esp32dev_ender3s1
+
+# Varsayılan hedef: ESP MUSE Proto v1.5
+pio run -e muse_proto_ender3s1
+pio run -e muse_proto_ender3s1 -t upload
+
+# Klasik ESP32 DevKit hedefi
 pio run -e esp32dev_ender3s1 -t upload
+
+# Donanım pin doğrulama testi (opsiyonel)
+pio run -e muse_proto_hwtest -t upload
 ```
 
 <details>
@@ -170,30 +205,34 @@ pio run -e esp32dev_ender3s1 -t upload
 
 ```mermaid
 flowchart LR
-    subgraph Core0["ESP32 Core 0 (Ağ & Ses)"]
+    subgraph Core0["ESP32 Core 0 (Ağ, Ses & AI)"]
         NET["net_services.cpp<br/>Open-Meteo • TCMB XML • Google RSS • GitHub OTA"]
-        RAD["audio_radio.cpp<br/>ICY/MP3 Stream + libhelix Decode + I2S DAC"]
+        RAD["audio_radio.cpp<br/>ICY/MP3 Stream + libhelix Decode + I2S MAX98357A/DAC + dBFS VU"]
+        AI["ai_assistant.cpp<br/>I2S Mic + OpenAI / Gemini Flash & TTS + Cihaz Komutları"]
     end
     subgraph Core1["ESP32 Core 1 (Arayüz, UART & Donanım)"]
-        ENC["encoder_input.cpp<br/>IRAM ISR A/B + Click/2x/Press+CCW/Long + Buzzer"]
-        UI["ui_tjc.cpp<br/>5 Saat Teması + Bilgi/Medya Kartları + AKTİF Mod"]
-        TJC["tjc_display.cpp<br/>Multi-Baud 9600->921600 + USART HMI X2 ASCII + pic/picq/xstr"]
-        WEB["web_ui.cpp + storage_portal.cpp<br/>deskhub.local Web UI • Wi-Fi Portal • NVS"]
-        LED["led_strip.cpp<br/>RMT 1-60 WS2812B + 16 WLED Efekti"]
+        ENC["encoder_input.cpp + ext_buttons.cpp<br/>Rotary Encoder + VOL+/VOL-/AI PTT Harici Butonlar"]
+        UI["ui_tjc.cpp<br/>5 Saat Teması + Sayfalar + AI Ekranı + Parlaklık"]
+        TJC["tjc_display.cpp<br/>Multi-Baud 9600->921600 + USART HMI X2"]
+        WEB["web_ui.cpp + storage_portal.cpp<br/>deskhub.local + Mobil API + 6'lı Wi-Fi NVS + OTA"]
+        LED["led_strip.cpp<br/>RMT 1-60 WS2812B + 16 WLED + Oto Stereo VU"]
     end
+    MOB["mobile/ (Expo iOS & Android)<br/>Sesli Komut + Canlı Kontrol"] -->|"LAN HTTP"| WEB
     NET --> UI
     RAD --> UI
+    AI --> RAD
+    AI --> UI
     ENC --> UI
     UI --> TJC -->|"UART2 921600 Baud"| SCR["Ender 3 S1 TJC4827X243_011N (480x272)"]
 ```
 
-- [`src/tjc_display.cpp`](src/tjc_display.cpp) — Çoklu-baud otomatik anlaşmalı USART HMI X2 sürücüsü (`9600 → 921600`)
-- [`src/ui_tjc.cpp`](src/ui_tjc.cpp) — 5 saat teması, 8-adımlı flip animasyonu, 12-kare Mario, Tetris ve sayfalar
-- [`src/encoder_input.cpp`](src/encoder_input.cpp) — Quadrature kesme + `CLICK / DOUBLE_CLICK / LONG_PRESS / PRESS_CCW / PRESS_CW`
-- [`tools/gen_tjc_assets.py`](tools/gen_tjc_assets.py) — 40 stüdyo PNG varlığı (`tjc_hmi/pics/00..39`) üreticisi
-- [`tjc_hmi/deskhub.tft`](tjc_hmi/deskhub.tft) — SD kartla tek seferlik yüklemeye hazır `513 KB` ekran yazılımı
-- [`tjc_hmi/deskhub.HMI`](tjc_hmi/deskhub.HMI) — Derlemeye hazır USART HMI proje dosyası + [`tjc_hmi/fonts/`](tjc_hmi/fonts)
-- [`enclosure/`](enclosure) — 3 parçalı masaüstü 3D baskı STL dosyaları + [`tools/gen_enclosure_preview.py`](tools/gen_enclosure_preview.py)
+- [`src/ai_assistant.cpp`](src/ai_assistant.cpp) — I2S mikrofon kaydı, Gemini `ListModels` + Flash/TTS ve OpenAI sohbet/TTS motoru
+- [`src/ext_buttons.cpp`](src/ext_buttons.cpp) — Yapılandırılabilir harici `VOL+`, `VOL−`, `AI PTT` fiziksel buton sürücüsü
+- [`src/audio_radio.cpp`](src/audio_radio.cpp) — `libhelix` MP3 dekoder, pre-volume RMS dBFS stereo VU, radyo alarm fade-in & konuşan saat
+- [`src/storage_portal.cpp`](src/storage_portal.cpp) — `6` kayıtlı Wi-Fi ağı (`RSSI` öncelikli tarama & failover), NVS ayar deposu ve captive portal
+- [`src/web_ui.cpp`](src/web_ui.cpp) — `deskhub.local` Web arayüzü + mobil `/api/state`, `/api/ai/audio`, `/api/wifi` API'leri
+- [`mobile/`](mobile/) — Expo SDK 58 iOS & Android yerel ağ kontrol ve bas-konuş uygulaması
+- [`enclosure/button_pod/`](enclosure/button_pod/README.md) — `6×6×3.1 mm` SMD switchler için Tasarım A 3D buton kaidesi STL seti
 
 </details>
 

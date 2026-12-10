@@ -10,6 +10,12 @@ enum class WebActionType : uint8_t {
     CONFIG_UPDATED,
     RADIO_UPDATED,
     LED_UPDATED,
+    BRIGHTNESS_UPDATED,
+    BUTTONS_UPDATED,
+    TRIGGER_BRIEFING,
+    TRIGGER_HOURLY_TEST,
+    STOP_ALARM,
+    SNOOZE_ALARM,
     REFRESH_ALL,
     START_CALIBRATION,
     START_PORTAL
@@ -26,5 +32,6 @@ void webUiStart(DeviceConfig& cfg);
 void webUiStop();
 void webUiSetOtaCallback(OtaProgressCb cb);
 void webUiSetActivePage(PageId page);
+void webUiSetRinging(int8_t alarmIdx);
 void webUiLoop();
 WebAction webUiPollAction();
