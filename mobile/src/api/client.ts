@@ -8,6 +8,7 @@ import {
 } from '../types/deskhub';
 
 const STORAGE_HOST_KEY = 'deskhub_host_v1';
+const STORAGE_HOSTS_KEY = 'deskhub_hosts_v1';
 const CANDIDATE_HOSTS = ['deskhub.local', '192.168.1.57'];
 
 export function normalizeBaseUrl(hostOrUrl: string): string {
@@ -24,9 +25,21 @@ export async function getSavedHost(): Promise<string> {
   return saved ? normalizeBaseUrl(saved) : 'http://192.168.1.57';
 }
 
+async function rememberHost(base: string) {
+  await AsyncStorage.setItem(STORAGE_HOST_KEY, base);
+  try {
+    const raw = await AsyncStorage.getItem(STORAGE_HOSTS_KEY);
+    const list: string[] = raw ? (JSON.parse(raw) as string[]) : [];
+    const next = [base, ...list.filter((h) => h !== base)].slice(0, 4);
+    await AsyncStorage.setItem(STORAGE_HOSTS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage parse failure
+  }
+}
+
 export async function saveHost(hostOrUrl: string): Promise<string> {
   const norm = normalizeBaseUrl(hostOrUrl);
-  await AsyncStorage.setItem(STORAGE_HOST_KEY, norm);
+  await rememberHost(norm);
   return norm;
 }
 
@@ -42,8 +55,16 @@ async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs =
 
 export async function discoverDeviceHost(): Promise<{ baseUrl: string; state: DeviceState }> {
   const saved = await AsyncStorage.getItem(STORAGE_HOST_KEY);
+  let known: string[] = [];
+  try {
+    const raw = await AsyncStorage.getItem(STORAGE_HOSTS_KEY);
+    if (raw) known = JSON.parse(raw) as string[];
+  } catch {
+    known = [];
+  }
   const candidates = [
     ...(saved ? [normalizeBaseUrl(saved)] : []),
+    ...known.map(normalizeBaseUrl),
     ...CANDIDATE_HOSTS.map(normalizeBaseUrl),
   ];
   const unique = Array.from(new Set(candidates));
@@ -54,7 +75,7 @@ export async function discoverDeviceHost(): Promise<{ baseUrl: string; state: De
       const r = await fetchWithTimeout(`${base}/api/state`, { method: 'GET' }, 3000);
       if (r.ok) {
         const state = (await r.json()) as DeviceState;
-        await AsyncStorage.setItem(STORAGE_HOST_KEY, base);
+        await rememberHost(base);
         return { baseUrl: base, state };
       }
     } catch (e) {
@@ -167,6 +188,14 @@ export class DeskHubClient {
 
   doAction(cmd: 'refresh' | 'portal' | 'restart') {
     return this.reqText(`/api/action?cmd=${cmd}`, { method: 'POST' });
+  }
+
+  addSavedWifi(ssid: string, pass: string) {
+    return this.postJson('/api/wifi?act=add', { ssid, pass });
+  }
+
+  deleteSavedWifi(idx: number) {
+    return this.reqText(`/api/wifi?act=del&idx=${idx}`, { method: 'POST' });
   }
 
   saveAi(payload: { prov: number; tts: boolean; key?: string; mod: string; voi: string; sys: string }) {

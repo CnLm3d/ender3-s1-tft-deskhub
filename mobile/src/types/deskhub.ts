@@ -64,6 +64,7 @@ export interface MarketState {
 
 export interface DeviceState {
   ssid: string;
+  wifis?: string[];
   ip: string;
   rssi: number;
   heap: number;

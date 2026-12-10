@@ -377,7 +377,14 @@ const char WEB_UI_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
     </div>
 
     <div class="card">
-      <h2>Wi-Fi ile Güncelleme (OTA) &amp; Sistem</h2>
+      <h2>Kayıtlı Wi-Fi Ağları (Ev / Ofis Otomatik Geçiş)</h2>
+      <div id="wifiList" style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px;"></div>
+      <div class="row">
+        <input id="wfSsid" maxlength="32" placeholder="Wi-Fi Adı (SSID)">
+        <input id="wfPass" type="password" maxlength="64" placeholder="Wi-Fi Şifresi">
+      </div>
+      <button class="btn ok" onclick="addWifi()">Wi-Fi Ağı Kaydet (En Fazla 6)</button>
+      <h2 style="margin-top:16px;">Wi-Fi ile Güncelleme (OTA) &amp; Sistem</h2>
       <label>Derlenmiş Firmware (.bin) Dosyası</label>
       <input type="file" id="otaFile" accept=".bin">
       <div style="margin-top:10px;background:var(--in);border:1px solid var(--bd);border-radius:8px;height:14px;overflow:hidden;">
@@ -582,6 +589,19 @@ async function loadState(fillForms){
   document.getElementById('batEn').value=state.batEn?'1':'0';
   document.getElementById('wxSty').value=String(state.wxSty||0);
 
+  const wl=document.getElementById('wifiList');
+  if(wl&&Array.isArray(state.wifis)){
+    wl.innerHTML='';
+    state.wifis.forEach((ss,i)=>{
+      const row=document.createElement('div');
+      row.className='rrow'+(ss===state.ssid?' on':'');
+      row.innerHTML=`<div class="rinfo"><div class="rname">${i+1}. ${ss.replace(/</g,'&lt;')}${ss===state.ssid?' (Bağlı)':''}</div></div>`;
+      const b=document.createElement('button');
+      b.className='sbtn err'; b.textContent='Sil';
+      b.onclick=()=>delWifi(i);
+      row.appendChild(b); wl.appendChild(row);
+    });
+  }
   const wb=document.getElementById('worldBox'); wb.innerHTML='';
   state.world.forEach((w,i)=>{
     wb.innerHTML+=`<div class="row" style="margin-bottom:6px;"><input id="wn${i}" value="${w.n}"><input id="wo${i}" type="number" value="${w.o}" style="max-width:110px;"></div>`;
@@ -605,6 +625,17 @@ async function loadState(fillForms){
 
 async function setTheme(i){await fetch('/api/theme?id='+i,{method:'POST'});toast('Tema değiştirildi');loadState(false);}
 async function setPage(id){await fetch('/api/page?id='+id,{method:'POST'});toast('Sayfa değiştirildi');loadState(false);}
+async function addWifi(){
+  const s=document.getElementById('wfSsid').value.trim(), p=document.getElementById('wfPass').value;
+  if(!s){toast('Wi-Fi SSID girin');return;}
+  const r=await fetch('/api/wifi?act=add',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid:s,pass:p})});
+  if(r.ok){document.getElementById('wfSsid').value='';document.getElementById('wfPass').value='';toast('Wi-Fi kaydedildi!');loadState(false);}
+  else{toast(await r.text());}
+}
+async function delWifi(idx){
+  const r=await fetch('/api/wifi?act=del&idx='+idx,{method:'POST'});
+  if(r.ok){toast('Wi-Fi silindi');loadState(false);}else{toast(await r.text());}
+}
 async function doAct(cmd){await fetch('/api/action?cmd='+cmd,{method:'POST'});toast('Komut gönderildi');}
 async function toggleUi(k){
   const v=k==='light'?(state&&state.light?0:1):(state&&state.cyc?0:1);
@@ -763,6 +794,12 @@ void handleState() {
 
     JsonDocument doc;
     doc["ssid"] = (WiFi.status() == WL_CONNECTED && WiFi.SSID().length() > 0) ? WiFi.SSID() : g_cfgPtr->ssid;
+    JsonArray wfs = doc["wifis"].to<JsonArray>();
+    for (uint8_t i = 0; i < g_cfgPtr->wifiCount && i < MAX_SAVED_WIFIS; ++i) {
+        if (g_cfgPtr->savedWifis[i].ssid[0] != '\0') {
+            wfs.add(g_cfgPtr->savedWifis[i].ssid);
+        }
+    }
     doc["ip"] = WiFi.localIP().toString();
     doc["rssi"] = netGetRssi();
     doc["heap"] = ESP.getFreeHeap();
@@ -1224,6 +1261,39 @@ void webUiStart(DeviceConfig& cfg) {
         g_web.on("/api/led", HTTP_POST, handleLed);
         g_web.on("/api/config", HTTP_POST, handleConfigPost);
         g_web.on("/api/action", HTTP_POST, handleAction);
+        g_web.on("/api/wifi", HTTP_POST, []() {
+            if (!g_cfgPtr) return;
+            const String act = g_web.arg("act");
+            if (act == "add") {
+                JsonDocument d;
+                if (deserializeJson(d, g_web.arg("plain"))) {
+                    g_web.send(400, "text/plain", "Bad JSON");
+                    return;
+                }
+                const char* s = d["ssid"] | "";
+                const char* p = d["pass"] | "";
+                if (!upsertSavedWifi(*g_cfgPtr, s, p, false)) {
+                    g_web.send(400, "text/plain", "Geçerli SSID girin");
+                    return;
+                }
+                saveConfig(*g_cfgPtr);
+                netUpdateConfig(*g_cfgPtr);
+                g_web.send(200, "text/plain", "OK");
+                return;
+            }
+            if (act == "del") {
+                const int idx = g_web.arg("idx").toInt();
+                if (idx < 0 || !removeSavedWifi(*g_cfgPtr, static_cast<uint8_t>(idx))) {
+                    g_web.send(400, "text/plain", "Geçersiz indeks");
+                    return;
+                }
+                saveConfig(*g_cfgPtr);
+                netUpdateConfig(*g_cfgPtr);
+                g_web.send(200, "text/plain", "OK");
+                return;
+            }
+            g_web.send(400, "text/plain", "act=add|del gerekli");
+        });
         g_web.on("/api/brightness", HTTP_POST, []() {
             if (!g_cfgPtr) return;
             int v = g_cfgPtr->screenBrightness;

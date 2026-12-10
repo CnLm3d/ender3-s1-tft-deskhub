@@ -44,6 +44,8 @@ export function SettingsScreen({ state, client, colors, onRefresh, onToast }: Pr
   const [cityModal, setCityModal] = useState(false);
   const [cityFilter, setCityFilter] = useState('');
   const [pinPickerFor, setPinPickerFor] = useState<keyof ButtonsConfig | null>(null);
+  const [newWifiSsid, setNewWifiSsid] = useState('');
+  const [newWifiPass, setNewWifiPass] = useState('');
 
   useEffect(() => {
     if (!state) return;
@@ -357,6 +359,84 @@ export function SettingsScreen({ state, client, colors, onRefresh, onToast }: Pr
         </View>
       )}
 
+      {/* Kayıtlı Wi-Fi Ağları */}
+      <View style={[sharedStyles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <Text style={[sharedStyles.sectionTitle, { color: colors.text }]}>
+          Kayıtlı Wi-Fi Ağları ({state.wifis?.length ?? 0}/6)
+        </Text>
+        <Text style={{ color: colors.muted, fontSize: 11, marginBottom: 8 }}>
+          Ev ve ofis ağlarını buraya ekleyin; cihaz açılışta veya ağ gidince menzildekine otomatik geçer.
+        </Text>
+        {(state.wifis ?? []).map((ss, idx) => (
+          <View
+            key={`${ss}-${idx}`}
+            style={[
+              styles.pinRow,
+              {
+                backgroundColor: colors.input,
+                borderColor: ss === state.ssid ? colors.ok : colors.border,
+              },
+            ]}>
+            <Text style={{ color: colors.text, fontSize: 13, fontWeight: ss === state.ssid ? '700' : '500' }}>
+              {idx + 1}. {ss} {ss === state.ssid ? '• Bağlı' : ''}
+            </Text>
+            <Pressable
+              style={[styles.miniBtn, { backgroundColor: colors.err }]}
+              onPress={async () => {
+                try {
+                  await client.deleteSavedWifi(idx);
+                  onToast('Wi-Fi silindi');
+                  await onRefresh();
+                } catch (e) {
+                  onToast(e instanceof Error ? e.message : 'Silme hatası');
+                }
+              }}>
+              <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>Sil</Text>
+            </Pressable>
+          </View>
+        ))}
+
+        <View style={[sharedStyles.row, { marginTop: 6 }]}>
+          <TextInput
+            style={[sharedStyles.input, { flex: 1, backgroundColor: colors.input, borderColor: colors.border, color: colors.text }]}
+            value={newWifiSsid}
+            onChangeText={setNewWifiSsid}
+            placeholder="Wi-Fi Adı (SSID)"
+            placeholderTextColor={colors.muted}
+            autoCapitalize="none"
+          />
+          <TextInput
+            style={[sharedStyles.input, { flex: 1, backgroundColor: colors.input, borderColor: colors.border, color: colors.text }]}
+            value={newWifiPass}
+            onChangeText={setNewWifiPass}
+            placeholder="Şifre"
+            placeholderTextColor={colors.muted}
+            secureTextEntry
+            autoCapitalize="none"
+          />
+        </View>
+        <Pressable
+          style={[sharedStyles.btn, { marginTop: 8, backgroundColor: colors.ok }]}
+          onPress={async () => {
+            const s = newWifiSsid.trim();
+            if (!s) {
+              onToast('Wi-Fi adı girin');
+              return;
+            }
+            try {
+              await client.addSavedWifi(s, newWifiPass);
+              setNewWifiSsid('');
+              setNewWifiPass('');
+              onToast('Wi-Fi ağı kaydedildi!');
+              await onRefresh();
+            } catch (e) {
+              onToast(e instanceof Error ? e.message : 'Kayıt hatası');
+            }
+          }}>
+          <Text style={sharedStyles.btnText}>Wi-Fi Ağı Ekle</Text>
+        </Pressable>
+      </View>
+
       {/* Sistem İşlemleri */}
       <View style={sharedStyles.row}>
         <Pressable
@@ -445,6 +525,7 @@ const styles = StyleSheet.create({
   alarmBox: { borderWidth: 1, borderRadius: 10, padding: 10, marginBottom: 10 },
   timeInp: { width: 52, textAlign: 'center', fontWeight: '700' },
   pinRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderWidth: 1, borderRadius: 10, padding: 11, marginBottom: 6 },
+  miniBtn: { borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'center', padding: 20 },
   modalCard: { borderWidth: 1, borderRadius: 14, padding: 16 },
   modalItem: { paddingVertical: 11, borderBottomWidth: 1 },

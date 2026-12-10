@@ -131,16 +131,52 @@ void showSplash(const char* subText) {
 void connectWifiWithUi() {
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(true);
-    WiFi.begin(g_cfg.ssid, g_cfg.pass);
 
-    showSplash((String("Wi-Fi bağlanıyor: ") + g_cfg.ssid).c_str());
+    struct WifiCand {
+        uint8_t idx;
+        bool visible;
+        int32_t rssi;
+    };
+    const uint8_t wCnt = min<uint8_t>(g_cfg.wifiCount, static_cast<uint8_t>(MAX_SAVED_WIFIS));
+    WifiCand cands[MAX_SAVED_WIFIS]{};
+    uint8_t candN = 0;
 
-    const uint32_t startMs = millis();
-    while (WiFi.status() != WL_CONNECTED && (millis() - startMs) < WIFI_CONNECT_TIMEOUT_MS) {
+    if (wCnt > 0) {
+        showSplash("Kayıtlı Wi-Fi ağları taranıyor...");
+        const int scanN = WiFi.scanNetworks(false, false);
+        for (uint8_t i = 0; i < wCnt; ++i) {
+            int32_t bestRssi = -999;
+            bool vis = false;
+            for (int k = 0; k < scanN; ++k) {
+                if (WiFi.SSID(k) == g_cfg.savedWifis[i].ssid) {
+                    const int32_t r = WiFi.RSSI(k);
+                    if (!vis || r > bestRssi) bestRssi = r;
+                    vis = true;
+                }
+            }
+            cands[candN++] = {i, vis, bestRssi};
+        }
+        WiFi.scanDelete();
+
+        // Sort visible networks first, strongest RSSI first
+        for (uint8_t i = 0; i < candN; ++i) {
+            for (uint8_t j = i + 1; j < candN; ++j) {
+                const bool swapIt = (cands[j].visible && !cands[i].visible) ||
+                                    (cands[j].visible == cands[i].visible && cands[j].rssi > cands[i].rssi);
+                if (swapIt) {
+                    const WifiCand tmp = cands[i];
+                    cands[i] = cands[j];
+                    cands[j] = tmp;
+                }
+            }
+        }
+    }
+
+    auto checkBootPortal = [&]() {
 #ifdef DISPLAY_TJC_480X272
-        if (encoderIsButtonPressedNow() || digitalRead(0) == LOW) {
+        if (encoderIsButtonPressedNow() || (!extButtonsUsesPin(0) && digitalRead(0) == LOW)) {
             delay(350);
-            if (encoderIsButtonPressedNow() || digitalRead(0) == LOW) {
+            if (encoderIsButtonPressedNow() || (!extButtonsUsesPin(0) && digitalRead(0) == LOW)) {
                 runSetupPortal(g_cfg);
             }
         }
@@ -152,7 +188,25 @@ void connectWifiWithUi() {
             }
         }
 #endif
-        delay(120);
+    };
+
+    const uint8_t attempts = (candN > 0) ? candN : 1;
+    for (uint8_t a = 0; a < attempts && WiFi.status() != WL_CONNECTED; ++a) {
+        const char* trySsid = (candN > 0) ? g_cfg.savedWifis[cands[a].idx].ssid : g_cfg.ssid;
+        const char* tryPass = (candN > 0) ? g_cfg.savedWifis[cands[a].idx].pass : g_cfg.pass;
+        if (!trySsid[0]) continue;
+
+        showSplash((String("Wi-Fi bağlanıyor: ") + trySsid).c_str());
+        WiFi.disconnect(false);
+        delay(40);
+        WiFi.begin(trySsid, tryPass);
+
+        const uint32_t waitMs = (candN > 0 && !cands[a].visible) ? 4500UL : 8000UL;
+        const uint32_t startMs = millis();
+        while (WiFi.status() != WL_CONNECTED && (millis() - startMs) < waitMs) {
+            checkBootPortal();
+            delay(120);
+        }
     }
 
     if (WiFi.status() == WL_CONNECTED) {

@@ -60,6 +60,12 @@ enum class LedMode : uint8_t {
 };
 
 constexpr size_t MAX_RADIO_STATIONS = 16;
+constexpr size_t MAX_SAVED_WIFIS    = 6;
+
+struct WifiCred {
+    char ssid[33];
+    char pass[65];
+};
 
 struct RadioStation {
     char name[28];
@@ -131,6 +137,8 @@ struct DeviceConfig {
     uint8_t btnVolUpPin;      // 255 = disabled
     uint8_t btnVolDownPin;    // 255 = disabled
     uint8_t btnPttPin;        // 255 = disabled
+    uint8_t wifiCount;
+    WifiCred savedWifis[MAX_SAVED_WIFIS];
 };
 
 enum class AiStatus : uint8_t {
