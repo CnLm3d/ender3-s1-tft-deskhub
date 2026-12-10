@@ -186,19 +186,33 @@ export class DeskHubClient {
       type: mime,
     } as unknown as Blob);
 
-    const r = await fetchWithTimeout(
-      `${this.baseUrl}/api/ai/audio?mime=${encodeURIComponent(mime)}`,
-      {
-        method: 'POST',
-        body: form,
-      },
-      15000,
-    );
-    const txt = await r.text();
-    if (!r.ok) {
-      throw new Error(txt || `HTTP ${r.status}`);
-    }
-    return JSON.parse(txt) as { ok: boolean; bytes?: number };
+    const url = `${this.baseUrl}/api/ai/audio?mime=${encodeURIComponent(mime)}`;
+    return await new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', url);
+      xhr.timeout = 15000;
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            resolve(JSON.parse(xhr.responseText || '{"ok":true}') as { ok: boolean; bytes?: number });
+          } catch {
+            resolve({ ok: true });
+          }
+        } else {
+          let errMsg = xhr.responseText || `HTTP ${xhr.status}`;
+          try {
+            const parsed = JSON.parse(xhr.responseText) as { err?: string };
+            if (parsed.err) errMsg = parsed.err;
+          } catch {
+            // keep raw text
+          }
+          reject(new Error(errMsg));
+        }
+      };
+      xhr.onerror = () => reject(new Error('Ağ yükleme hatası'));
+      xhr.ontimeout = () => reject(new Error('Yükleme zaman aşımına uğradı'));
+      xhr.send(form);
+    });
   }
 
   async runMicTest(): Promise<{ ok: boolean; chan?: string; peakL?: number; peakR?: number }> {
