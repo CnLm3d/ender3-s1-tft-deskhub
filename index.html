@@ -76,6 +76,7 @@
       <a href="#genel">🏠 Genel Bakış (v2.0.0)</a>
       <a href="#flasher">🚀 USB Web Flasher (MUSE &amp; DevKit)</a>
       <a href="#muse">🎙️ ESP MUSE Proto v1.5 &amp; AI</a>
+      <a href="#guc">⚡ 12V Güç &amp; Boot-Loop Uyarısı</a>
       <a href="#devre">⚡ DevKit İnteraktif Kablolama</a>
       <a href="#pinler">🔌 PCB Pinout &amp; Tablolar</a>
       <a href="#encoder">🎛️ Encoder &amp; Harici Butonlar</a>
@@ -194,7 +195,7 @@
       <table>
         <thead><tr><th>Bağlanan Bileşen</th><th>Modül / IDC Pini</th><th>ESP MUSE Proto Pini</th><th>Açıklama</th></tr></thead>
         <tbody>
-          <tr><td>Ender 3 S1 Ekran Güç</td><td><code>VCC</code> / <code>GND</code></td><td><code>5V (VBUS)</code> / <code>GND</code></td><td>Ortak şase tüm çevresel donanımla birleşir</td></tr>
+          <tr><td>Ender 3 S1 Ekran Güç</td><td><code>VCC</code> / <code>GND</code></td><td><code>5V (VBUS)</code> / <code>GND</code></td><td>Ekran <code>VCC=5–12V</code> destekli *(önerilen: <code>12V</code> ekran + <code>5V</code> regülatör, ortak GND)*</td></tr>
           <tr><td>Ender 3 S1 UART</td><td><code>TX</code> → <code>RX</code></td><td><code>GPIO 36 (RX2)</code> / <code>GPIO 4 (TX2)</code></td><td>Çapraz bağlantı, <code>9600 → 921600</code> oto baud</td></tr>
           <tr><td>Rotary Encoder</td><td><code>A</code> / <code>B</code> / <code>ENT</code></td><td><code>GPIO 18</code> / <code>GPIO 19</code> / <code>GPIO 32</code></td><td><code>TJC_ENCODER_REVERSE=0</code> (Web UI'dan çevrilebilir)</td></tr>
           <tr><td>Harici WS2812B LED</td><td><code>DIN</code> (`330Ω` önerili)</td><td><code>GPIO 27</code> <em>(Web UI ayarlı)</em></td><td>16–60 LED • Radyoda oto stereo dBFS VU, boşta son efekt</td></tr>
@@ -217,6 +218,19 @@
           <p style="font-size:13px;">Her alarm kendi seçili radyo kanalını çalabilir (<code>%20 → %100</code> <code>120 sn</code> fade-in). Alarm durdurulunca <code>%70</code> seste günlük hava/piyasa/haber brifingi okunur; seçili saatlerde saat başı anons yapar.</p>
         </div>
       </div>
+    </section>
+
+    <section id="guc">
+      <h2>⚡ Kritik Güç Beslemesi Uyarısı: 5V Açılış Döngüsü &amp; 12V + 5V Regülatör</h2>
+      <p class="lead">Zayıf <code>5V</code> adaptörlerde veya ince kablolarda Ender 3 S1 ekranı açılışta anlık akım çektiğinde voltaj düşümü yaşanabilir ve ekran sürekli reset / beyaz ekran döngüsüne (<strong>boot-loop</strong>) girebilir.</p>
+      <div class="warn-box" style="margin-top:0;margin-bottom:14px;">
+        <strong>Önerilen Kararlı Bağlantı (12V Adaptör + 5V Regülatör):</strong>
+        1) Ekran arka kartında <strong><code>VCC=5-12V</code></strong> yazısını ve 10-Pin soketin <strong>sol üstündeki voltaj düşürücü parçaların (Buck entegresi + bobin + diyot) lehimli olduğunu</strong> doğrulayın.<br>
+        2) Tek <code>12V</code> adaptörden <strong><code>+12V</code> hattını doğrudan ekranın <code>VCC (VIN)</code> girişine</strong> verin.<br>
+        3) Aynı <code>12V</code> hattını harici bir <strong><code>5V</code> DC-DC voltaj regülatöründen</strong> geçirip <strong>ESP MUSE Proto / ESP32 (<code>5V/VIN</code>)</strong> ve <strong>WS2812B LED</strong>'leri <code>+5V</code> ile besleyin (tüm <code>GND</code> hatları ortak birleşir).<br>
+        <strong>ASLA Uyarı:</strong> Ekran regülatör parçaları boş olan klon kartlara <code>12V</code> vermeyin; ESP/LED pinlerine ise hiçbir koşulda <code>12V</code> bağlamayın!
+      </div>
+      <img src="media/s1_power_12v_guide.png" alt="Ender 3 S1 12V Besleme ve Voltaj Düşürücü Bölgesi">
     </section>
 
     <section id="devre">
@@ -417,6 +431,10 @@
         <details>
           <summary>4. Wi-Fi ayarlarını nasıl sıfırlarım / portalı nasıl açarım?</summary>
           <p>Cihaz açılırken rotary encoder butonuna veya ESP32 <code>BOOT (GPIO 0)</code> tuşuna ~1.5 sn basılı tutun → <code>ESP32-DeskHub</code> ağına bağlanıp <code>192.168.4.1</code> üzerinden ağ ve il (81 il hazır) seçebilirsiniz.</p>
+        </details>
+        <details>
+          <summary>5. Ekran 5V adaptörle açılışta sürekli reset / döngüye giriyorsa?</summary>
+          <p>5V hat voltaj düşümü yaşanıyordur (<a href="#guc">bkz. 12V Besleme Rehberi</a>). Ekran kartı arkasında sol üstteki voltaj düşürücü parçalar lehimliyse ekrana doğrudan <strong>12V</strong>, ESP ve LED'ler için araya harici <strong>5V DC-DC regülatör</strong> bağlayın (ortak GND unutmayın).</p>
         </details>
       </div>
     </section>
