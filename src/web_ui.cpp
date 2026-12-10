@@ -35,6 +35,52 @@ size_t g_otaTotal = 0;
 size_t g_otaWritten = 0;
 uint8_t g_otaLastPct = 255;
 #endif
+#ifdef ESP_MUSE_PROTO
+constexpr size_t AI_AUDIO_MAX_BYTES = 512U * 1024U;
+uint8_t* g_aiUpBuf = nullptr;
+size_t g_aiUpLen = 0;
+bool g_aiUpOverflow = false;
+char g_aiUpMime[32]{};
+
+void handleAiAudioUpload() {
+    HTTPUpload& up = g_web.upload();
+    if (up.status == UPLOAD_FILE_START) {
+        if (g_aiUpBuf) {
+            free(g_aiUpBuf);
+            g_aiUpBuf = nullptr;
+        }
+        g_aiUpLen = 0;
+        g_aiUpOverflow = false;
+        if (g_web.hasArg("mime") && g_web.arg("mime").length() > 0) {
+            strlcpy(g_aiUpMime, g_web.arg("mime").c_str(), sizeof(g_aiUpMime));
+        } else {
+            String fn = up.filename;
+            fn.toLowerCase();
+            if (fn.endsWith(".m4a") || fn.endsWith(".mp4")) strlcpy(g_aiUpMime, "audio/mp4", sizeof(g_aiUpMime));
+            else if (fn.endsWith(".webm")) strlcpy(g_aiUpMime, "audio/webm", sizeof(g_aiUpMime));
+            else strlcpy(g_aiUpMime, "audio/wav", sizeof(g_aiUpMime));
+        }
+        g_aiUpBuf = static_cast<uint8_t*>(ps_malloc(AI_AUDIO_MAX_BYTES));
+        if (!g_aiUpBuf) g_aiUpOverflow = true;
+    } else if (up.status == UPLOAD_FILE_WRITE) {
+        if (!g_aiUpOverflow && g_aiUpBuf && up.currentSize > 0) {
+            if (g_aiUpLen + up.currentSize <= AI_AUDIO_MAX_BYTES) {
+                memcpy(g_aiUpBuf + g_aiUpLen, up.buf, up.currentSize);
+                g_aiUpLen += up.currentSize;
+            } else {
+                g_aiUpOverflow = true;
+            }
+        }
+    } else if (up.status == UPLOAD_FILE_ABORTED) {
+        if (g_aiUpBuf) {
+            free(g_aiUpBuf);
+            g_aiUpBuf = nullptr;
+        }
+        g_aiUpLen = 0;
+        g_aiUpOverflow = false;
+    }
+}
+#endif
 
 const char WEB_UI_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
 <html lang="tr">
@@ -1279,6 +1325,35 @@ void webUiStart(DeviceConfig& cfg) {
             }
             g_web.send(200, "text/plain", "OK");
         });
+        g_web.on("/api/ai/audio", HTTP_POST,
+                 []() {
+                     if (g_aiUpOverflow) {
+                         if (g_aiUpBuf) { free(g_aiUpBuf); g_aiUpBuf = nullptr; }
+                         g_aiUpLen = 0;
+                         g_web.send(413, "application/json", "{\"ok\":false,\"err\":\"Ses dosyası 512 KB sınırını aştı\"}");
+                         return;
+                     }
+                     if (!g_aiUpBuf || g_aiUpLen < 256U) {
+                         if (g_aiUpBuf) { free(g_aiUpBuf); g_aiUpBuf = nullptr; }
+                         g_aiUpLen = 0;
+                         g_web.send(400, "application/json", "{\"ok\":false,\"err\":\"Geçerli ses verisi yok\"}");
+                         return;
+                     }
+                     uint8_t* buf = g_aiUpBuf;
+                     const size_t len = g_aiUpLen;
+                     g_aiUpBuf = nullptr;
+                     g_aiUpLen = 0;
+                     if (!aiAskAudioBuffer(buf, len, g_aiUpMime)) {
+                         free(buf);
+                         g_web.send(409, "application/json", "{\"ok\":false,\"err\":\"AI şu an meşgul\"}");
+                         return;
+                     }
+                     char resp[96];
+                     snprintf(resp, sizeof(resp), "{\"ok\":true,\"bytes\":%u,\"mime\":\"%s\"}",
+                              static_cast<unsigned>(len), g_aiUpMime);
+                     g_web.send(200, "application/json", resp);
+                 },
+                 handleAiAudioUpload);
 #endif
 #ifdef ESP_MUSE_PROTO
         auto handleMicTest = []() {

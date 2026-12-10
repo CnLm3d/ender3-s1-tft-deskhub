@@ -14,6 +14,7 @@ struct AiDeviceAction {
 enum class AiJobKind : uint8_t {
     NONE = 0,
     PTT_VOICE,
+    UPLOADED_AUDIO,
     TEXT_ASK,
     BRIEFING,
     HOURLY
@@ -29,6 +30,7 @@ void aiStopRecording(bool sendToApi);
 void aiCancel();
 
 bool aiAskText(const char* text);
+bool aiAskAudioBuffer(uint8_t* audioBuf, size_t audioLen, const char* mimeType);
 bool aiTriggerBriefing(const char* briefingPrompt, const char* fallbackText, uint8_t speakVolumePct = 70);
 bool aiTriggerHourly(uint8_t hour, uint8_t minute);
 bool aiPollDeviceAction(AiDeviceAction& out);

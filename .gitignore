@@ -11,3 +11,8 @@ Thumbs.db
 include/secrets.h
 release_*/
 local_tools/
+mobile/node_modules/
+mobile/.expo/
+mobile/dist/
+mobile/android/
+mobile/ios/

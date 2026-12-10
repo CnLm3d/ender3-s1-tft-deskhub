@@ -47,16 +47,20 @@ String g_stationSummary;
 AiTurn g_history[AI_HISTORY_TURNS]{};
 uint8_t g_historyCount = 0;
 
-volatile bool g_cmdStartRec  = false;
-volatile bool g_cmdTextAsk   = false;
-volatile bool g_cmdBriefing  = false;
-volatile bool g_cmdHourly    = false;
-volatile bool g_recActive    = false;
-volatile bool g_sendOnStop   = true;
-volatile bool g_cancelReq    = false;
+volatile bool g_cmdStartRec     = false;
+volatile bool g_cmdUploadAudio  = false;
+volatile bool g_cmdTextAsk      = false;
+volatile bool g_cmdBriefing     = false;
+volatile bool g_cmdHourly       = false;
+volatile bool g_recActive       = false;
+volatile bool g_sendOnStop      = true;
+volatile bool g_cancelReq       = false;
 volatile uint8_t g_aiAudioLevel = 0;
 
 AiDeviceAction g_pendingAction{};
+uint8_t* g_uploadAudioBuf = nullptr;
+size_t g_uploadAudioLen = 0;
+char g_uploadAudioMime[32]{};
 String g_pendingTextPrompt;
 String g_pendingBriefPrompt;
 String g_pendingBriefFallback;
@@ -582,7 +586,8 @@ void formatHttpErr(int code, const char* body, char* out, size_t outSz) {
 
 // ---------------- OpenAI Provider ----------------
 
-bool openAiWhisper(const char* apiKey, const uint8_t* wav, size_t wavLen, String& questionOut, char* errOut, size_t errSz) {
+bool openAiWhisper(const char* apiKey, const uint8_t* audio, size_t audioLen,
+                   const char* mimeType, String& questionOut, char* errOut, size_t errSz) {
     WiFiClientSecure cli;
     cli.setInsecure();
     cli.setTimeout(25000);
@@ -591,6 +596,10 @@ bool openAiWhisper(const char* apiKey, const uint8_t* wav, size_t wavLen, String
         return false;
     }
 
+    const bool isMp4 = (mimeType && (strstr(mimeType, "mp4") != nullptr || strstr(mimeType, "m4a") != nullptr));
+    const char* fileNm = isMp4 ? "voice.m4a" : "ask.wav";
+    const char* partMime = (mimeType && mimeType[0]) ? mimeType : "audio/wav";
+
     static constexpr char BOUNDARY[] = "----DeskHubAiBoundary7d9a";
     String head;
     head += "--" + String(BOUNDARY) + "\r\n";
@@ -598,11 +607,14 @@ bool openAiWhisper(const char* apiKey, const uint8_t* wav, size_t wavLen, String
     head += "--" + String(BOUNDARY) + "\r\n";
     head += "Content-Disposition: form-data; name=\"language\"\r\n\r\ntr\r\n";
     head += "--" + String(BOUNDARY) + "\r\n";
-    head += "Content-Disposition: form-data; name=\"file\"; filename=\"ask.wav\"\r\n";
-    head += "Content-Type: audio/wav\r\n\r\n";
+    head += "Content-Disposition: form-data; name=\"file\"; filename=\"";
+    head += fileNm;
+    head += "\"\r\nContent-Type: ";
+    head += partMime;
+    head += "\r\n\r\n";
 
     String tail = "\r\n--" + String(BOUNDARY) + "--\r\n";
-    const size_t totalLen = head.length() + wavLen + tail.length();
+    const size_t totalLen = head.length() + audioLen + tail.length();
 
     cli.printf("POST /v1/audio/transcriptions HTTP/1.1\r\n");
     cli.printf("Host: api.openai.com\r\n");
@@ -612,7 +624,7 @@ bool openAiWhisper(const char* apiKey, const uint8_t* wav, size_t wavLen, String
     cli.print("Connection: close\r\n\r\n");
 
     writeAll(cli, reinterpret_cast<const uint8_t*>(head.c_str()), head.length());
-    writeAll(cli, wav, wavLen);
+    writeAll(cli, audio, audioLen);
     writeAll(cli, reinterpret_cast<const uint8_t*>(tail.c_str()), tail.length());
     cli.flush();
 
@@ -947,7 +959,7 @@ bool geminiDiscoverModels(const char* apiKey, String& chatModelOut, String& ttsM
 }
 
 bool geminiAskAudioOnce(const char* apiKey, const char* useModel, const char* sysPrompt,
-                        const uint8_t* wav, size_t wavLen,
+                        const uint8_t* audio, size_t audioLen, const char* mimeType,
                         String& questionOut, String& answerOut, AiDeviceAction& actOut,
                         int& httpCodeOut, char* errOut, size_t errSz) {
     httpCodeOut = 0;
@@ -974,16 +986,19 @@ bool geminiAskAudioOnce(const char* apiKey, const char* useModel, const char* sy
     String escPrompt;
     serializeJson(metaDoc["prompt"], escPrompt); // Includes surrounding quotes
 
+    const char* useMime = (mimeType && mimeType[0]) ? mimeType : "audio/wav";
     String prefix = "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":";
     prefix += escPrompt;
-    prefix += "},{\"inline_data\":{\"mime_type\":\"audio/wav\",\"data\":\"";
+    prefix += "},{\"inline_data\":{\"mime_type\":\"";
+    prefix += useMime;
+    prefix += "\",\"data\":\"";
 
     String suffix = "\"}}]}],\"generationConfig\":{\"temperature\":0.6,\"maxOutputTokens\":2048,\"responseMimeType\":\"application/json\"";
     if (strstr(useModel, "lite") != nullptr) {
         suffix += ",\"thinkingConfig\":{\"thinkingLevel\":\"minimal\"}";
     }
     suffix += "}}";
-    const size_t b64Len = ((wavLen + 2U) / 3U) * 4U;
+    const size_t b64Len = ((audioLen + 2U) / 3U) * 4U;
     const size_t totalLen = prefix.length() + b64Len + suffix.length();
 
     WiFiClientSecure cli;
@@ -1007,12 +1022,12 @@ bool geminiAskAudioOnce(const char* apiKey, const char* useModel, const char* sy
 
     writeAll(cli, reinterpret_cast<const uint8_t*>(prefix.c_str()), prefix.length());
 
-    // Stream base64 WAV in multiples of 3 bytes (768 bytes raw -> 1024 bytes b64)
+    // Stream base64 audio in multiples of 3 bytes (768 bytes raw -> 1024 bytes b64)
     char b64Buf[1028];
     size_t pos = 0;
-    while (pos < wavLen && !g_cancelReq) {
-        const size_t chunk = min<size_t>(768U, wavLen - pos);
-        const size_t enc = base64EncodeChunk(wav + pos, chunk, b64Buf);
+    while (pos < audioLen && !g_cancelReq) {
+        const size_t chunk = min<size_t>(768U, audioLen - pos);
+        const size_t enc = base64EncodeChunk(audio + pos, chunk, b64Buf);
         writeAll(cli, reinterpret_cast<const uint8_t*>(b64Buf), enc);
         pos += chunk;
     }
@@ -1051,7 +1066,7 @@ bool geminiAskAudioOnce(const char* apiKey, const char* useModel, const char* sy
 }
 
 bool geminiAskAudio(const char* apiKey, const char* model, const char* sysPrompt,
-                    const uint8_t* wav, size_t wavLen,
+                    const uint8_t* audio, size_t audioLen, const char* mimeType,
                     String& questionOut, String& answerOut, AiDeviceAction& actOut,
                     char* errOut, size_t errSz) {
     const bool hasCustomModel = (model && model[0] != '\0');
@@ -1066,7 +1081,7 @@ bool geminiAskAudio(const char* apiKey, const char* model, const char* sysPrompt
     }
 
     int httpCode = 0;
-    if (geminiAskAudioOnce(apiKey, useModel.c_str(), sysPrompt, wav, wavLen,
+    if (geminiAskAudioOnce(apiKey, useModel.c_str(), sysPrompt, audio, audioLen, mimeType,
                            questionOut, answerOut, actOut, httpCode, errOut, errSz)) {
         if (!hasCustomModel) g_discoveredGeminiChat = useModel;
         return true;
@@ -1080,7 +1095,7 @@ bool geminiAskAudio(const char* apiKey, const char* model, const char* sysPrompt
         for (const String& cand : candidates) {
             if (cand.length() == 0 || cand == useModel) continue;
             int candCode = 0;
-            if (geminiAskAudioOnce(apiKey, cand.c_str(), sysPrompt, wav, wavLen,
+            if (geminiAskAudioOnce(apiKey, cand.c_str(), sysPrompt, audio, audioLen, mimeType,
                                    questionOut, answerOut, actOut, candCode, errOut, errSz)) {
                 g_discoveredGeminiChat = cand;
                 return true;
@@ -1390,23 +1405,25 @@ bool geminiSpeak(const char* apiKey, const char* voice, const String& text, char
     return true;
 }
 
-void runAiConversation() {
-    uint8_t prov = 0;
-    char apiKey[200]{};
-    char model[48]{};
-    char voice[24]{};
-    char sysPrompt[160]{};
-    bool ttsEn = true;
-
+void copyCfgSnapshot(uint8_t& prov, char* apiKey, size_t kSz, char* model, size_t mSz,
+                     char* voice, size_t vSz, char* sysPrompt, size_t sSz, bool& ttsEn) {
+    ensureMuxes();
     if (xSemaphoreTake(g_aiCfgMux, pdMS_TO_TICKS(50))) {
         prov = g_cfgProvider;
-        strlcpy(apiKey, g_cfgApiKey, sizeof(apiKey));
-        strlcpy(model, g_cfgModel, sizeof(model));
-        strlcpy(voice, g_cfgVoice, sizeof(voice));
-        strlcpy(sysPrompt, g_cfgSystem, sizeof(sysPrompt));
+        strlcpy(apiKey, g_cfgApiKey, kSz);
+        strlcpy(model, g_cfgModel, mSz);
+        strlcpy(voice, g_cfgVoice, vSz);
+        strlcpy(sysPrompt, g_cfgSystem, sSz);
         ttsEn = g_cfgTtsEnabled;
         xSemaphoreGive(g_aiCfgMux);
     }
+}
+
+void processAudioBufferAndReply(const uint8_t* audio, size_t audioLen, const char* mimeType) {
+    uint8_t prov = 0;
+    char apiKey[200]{}, model[48]{}, voice[24]{}, sysPrompt[160]{};
+    bool ttsEn = true;
+    copyCfgSnapshot(prov, apiKey, sizeof(apiKey), model, sizeof(model), voice, sizeof(voice), sysPrompt, sizeof(sysPrompt), ttsEn);
 
     if (apiKey[0] == '\0') {
         setAiStatus(AiStatus::ERROR, "Web UI'dan API Anahtarı girin");
@@ -1417,12 +1434,6 @@ void runAiConversation() {
         return;
     }
 
-    size_t wavLen = 0;
-    uint32_t durMs = 0;
-    setAiStatus(AiStatus::RECORDING, "Dinleniyor... (konuşun)");
-    uint8_t* wav = recordPttWav(wavLen, durMs);
-    if (!wav) return;
-
     char errMsg[128]{};
     String question;
     String answer;
@@ -1431,15 +1442,14 @@ void runAiConversation() {
 
     if (prov == 0) {
         setAiStatus(AiStatus::THINKING, "Ses yazıya çevriliyor...");
-        if (openAiWhisper(apiKey, wav, wavLen, question, errMsg, sizeof(errMsg))) {
+        if (openAiWhisper(apiKey, audio, audioLen, mimeType, question, errMsg, sizeof(errMsg))) {
             setAiStatus(AiStatus::THINKING, "Yanıt hazırlanıyor...", question.c_str(), nullptr);
             ok = openAiChat(apiKey, model, sysPrompt, question, answer, act, errMsg, sizeof(errMsg), true);
         }
     } else {
         setAiStatus(AiStatus::THINKING, "Gemini dinliyor & düşünüyor...");
-        ok = geminiAskAudio(apiKey, model, sysPrompt, wav, wavLen, question, answer, act, errMsg, sizeof(errMsg));
+        ok = geminiAskAudio(apiKey, model, sysPrompt, audio, audioLen, mimeType, question, answer, act, errMsg, sizeof(errMsg));
     }
-    free(wav);
 
     if (!ok) {
         setAiStatus(AiStatus::ERROR, errMsg[0] ? errMsg : "API hatası");
@@ -1465,18 +1475,48 @@ void runAiConversation() {
     if (act.valid) queueDeviceAction(act);
 }
 
-void copyCfgSnapshot(uint8_t& prov, char* apiKey, size_t kSz, char* model, size_t mSz,
-                     char* voice, size_t vSz, char* sysPrompt, size_t sSz, bool& ttsEn) {
-    ensureMuxes();
-    if (xSemaphoreTake(g_aiCfgMux, pdMS_TO_TICKS(50))) {
-        prov = g_cfgProvider;
-        strlcpy(apiKey, g_cfgApiKey, kSz);
-        strlcpy(model, g_cfgModel, mSz);
-        strlcpy(voice, g_cfgVoice, vSz);
-        strlcpy(sysPrompt, g_cfgSystem, sSz);
-        ttsEn = g_cfgTtsEnabled;
-        xSemaphoreGive(g_aiCfgMux);
+void runAiConversation() {
+    uint8_t prov = 0;
+    char apiKey[200]{}, model[48]{}, voice[24]{}, sysPrompt[160]{};
+    bool ttsEn = true;
+    copyCfgSnapshot(prov, apiKey, sizeof(apiKey), model, sizeof(model), voice, sizeof(voice), sysPrompt, sizeof(sysPrompt), ttsEn);
+
+    if (apiKey[0] == '\0') {
+        setAiStatus(AiStatus::ERROR, "Web UI'dan API Anahtarı girin");
+        return;
     }
+    if (WiFi.status() != WL_CONNECTED) {
+        setAiStatus(AiStatus::ERROR, "Wi-Fi bağlı değil");
+        return;
+    }
+
+    size_t wavLen = 0;
+    uint32_t durMs = 0;
+    setAiStatus(AiStatus::RECORDING, "Dinleniyor... (konuşun)");
+    uint8_t* wav = recordPttWav(wavLen, durMs);
+    if (!wav) return;
+
+    processAudioBufferAndReply(wav, wavLen, "audio/wav");
+    free(wav);
+}
+
+void runUploadedAudioJob() {
+    uint8_t* buf = nullptr;
+    size_t len = 0;
+    char mime[32]{};
+    if (xSemaphoreTake(g_aiStateMux, pdMS_TO_TICKS(50))) {
+        buf = g_uploadAudioBuf;
+        len = g_uploadAudioLen;
+        strlcpy(mime, g_uploadAudioMime, sizeof(mime));
+        g_uploadAudioBuf = nullptr;
+        g_uploadAudioLen = 0;
+        xSemaphoreGive(g_aiStateMux);
+    }
+    if (buf && len > 0) {
+        processAudioBufferAndReply(buf, len, mime);
+    }
+    if (buf) free(buf);
+    markJobCompleted(AiJobKind::UPLOADED_AUDIO);
 }
 
 void runTextAskJob() {
@@ -1621,6 +1661,10 @@ void aiTask(void* param) {
             runAiConversation();
             g_recActive = false;
             markJobCompleted(AiJobKind::PTT_VOICE);
+        } else if (g_cmdUploadAudio) {
+            g_cmdUploadAudio = false;
+            g_cancelReq = false;
+            runUploadedAudioJob();
         } else if (g_cmdTextAsk) {
             g_cmdTextAsk = false;
             g_cancelReq = false;
@@ -1714,14 +1758,39 @@ void aiCancel() {
     g_sendOnStop = false;
     g_recActive = false;
     g_cmdStartRec = false;
+    g_cmdUploadAudio = false;
     g_cmdTextAsk = false;
     g_cmdBriefing = false;
     g_cmdHourly = false;
 }
 
+bool aiAskAudioBuffer(uint8_t* audioBuf, size_t audioLen, const char* mimeType) {
+    if (!audioBuf || audioLen == 0) return false;
+    if (g_recActive || g_cmdStartRec || g_cmdUploadAudio || g_cmdTextAsk || g_cmdBriefing ||
+        aiGetStatus() != AiStatus::IDLE) {
+        return false;
+    }
+    ensureMuxes();
+    if (xSemaphoreTake(g_aiStateMux, pdMS_TO_TICKS(50))) {
+        if (g_uploadAudioBuf) {
+            free(g_uploadAudioBuf);
+            g_uploadAudioBuf = nullptr;
+        }
+        g_uploadAudioBuf = audioBuf;
+        g_uploadAudioLen = audioLen;
+        strlcpy(g_uploadAudioMime, (mimeType && mimeType[0]) ? mimeType : "audio/wav", sizeof(g_uploadAudioMime));
+        xSemaphoreGive(g_aiStateMux);
+    } else {
+        return false;
+    }
+    g_cancelReq = false;
+    g_cmdUploadAudio = true;
+    return true;
+}
+
 bool aiAskText(const char* text) {
     if (!text || !text[0]) return false;
-    if (g_recActive || g_cmdStartRec || g_cmdTextAsk || g_cmdBriefing ||
+    if (g_recActive || g_cmdStartRec || g_cmdUploadAudio || g_cmdTextAsk || g_cmdBriefing ||
         aiGetStatus() != AiStatus::IDLE) {
         return false;
     }
@@ -2102,6 +2171,7 @@ void aiStartRecording() {}
 void aiStopRecording(bool) {}
 void aiCancel() {}
 bool aiAskText(const char*) { return false; }
+bool aiAskAudioBuffer(uint8_t*, size_t, const char*) { return false; }
 bool aiTriggerBriefing(const char*, const char*, uint8_t) { return false; }
 bool aiTriggerHourly(uint8_t, uint8_t) { return false; }
 bool aiPollDeviceAction(AiDeviceAction& out) {
