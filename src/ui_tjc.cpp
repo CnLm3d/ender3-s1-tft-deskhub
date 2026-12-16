@@ -640,6 +640,38 @@ void uiTjcDrawPortalScreen(const char* apName, const char* ipStr) {
     tjcUpdate();
 }
 
+void uiTjcDrawWifiWarnScreen(const char* detailText, uint8_t secsLeft, uint8_t totalSecs, bool fullRedraw) {
+    const auto& p = uiPalette();
+    if (fullRedraw) {
+        tjcClear(p.bg);
+        tjcFillRoundRect(16, 16, 448, 240, 10, p.surface);
+        tjcDrawRoundRect(16, 16, 448, 240, 10, p.accent2);
+
+        tjcDrawText(240, 28, "Wi-Fi Bağlantısı Yok", TjcFont::F12X24, p.accent2, p.surface, true, TjcAlign::CENTER);
+        tjcDrawHLine(32, 60, 416, p.border);
+        tjcDrawText(240, 70, (detailText && detailText[0]) ? detailText : "Ağa bağlanılamadı", TjcFont::F8X16, p.muted, p.surface, true, TjcAlign::CENTER);
+        tjcDrawText(240, 96, "Geri sayım bitince çevrimdışı menüler açılır.", TjcFont::F8X16, p.text, p.surface, true, TjcAlign::CENTER);
+        tjcDrawText(240, 118, "Wi-Fi ayarları için şimdi düğmeye basın.", TjcFont::F8X16, p.text, p.surface, true, TjcAlign::CENTER);
+
+        tjcDrawRoundRect(44, 178, 392, 14, 5, p.border);
+        tjcFillRoundRect(70, 206, 340, 36, 8, p.accent);
+        tjcDrawText(240, 214, "Düğmeye Bas: Wi-Fi Ayarları", TjcFont::F10X20, p.onAccent, p.accent, true, TjcAlign::CENTER);
+    }
+
+    char cntBuf[40];
+    snprintf(cntBuf, sizeof(cntBuf), "Çevrimdışı açılış: %u sn", static_cast<unsigned>(secsLeft));
+    tjcFillRect(44, 144, 392, 28, p.surface);
+    tjcDrawText(240, 148, cntBuf, TjcFont::F10X20, p.accent2, p.surface, true, TjcAlign::CENTER);
+
+    const uint8_t tot = (totalSecs > 0) ? totalSecs : 1;
+    const int16_t fillW = static_cast<int16_t>((388L * min<uint8_t>(secsLeft, tot)) / tot);
+    tjcFillRect(46, 180, 388, 10, p.bg);
+    if (fillW > 0) {
+        tjcFillRect(46, 180, fillW, 10, p.accent2);
+    }
+    tjcUpdate();
+}
+
 void uiTjcDrawOtaScreen(uint8_t pct, const char* msg) {
     const auto& p = uiPalette();
     tjcClear(p.bg);
@@ -1313,12 +1345,20 @@ void uiTjcAlarmRingingDraw(const AlarmItem& alarm, bool invertPhase, bool fullRe
             tjcDrawText(240, 148, soundSub, TjcFont::F8X16, p.radio, p.surface, false, TjcAlign::CENTER);
         }
 
-        tjcFillRoundRect(36, 192, 190, 52, 8, p.err);
-        tjcDrawText(131, 208, "Bas: DURDUR", TjcFont::F10X20, p.onAccent, p.err, false, TjcAlign::CENTER);
+        tjcFillRoundRect(36, 192, 190, 52, 8, p.surface);
+        tjcDrawRoundRect(36, 192, 190, 52, 8, p.accent);
+#ifdef ESP_MUSE_PROTO
+        tjcDrawText(131, 210, "AI Bas: 5 DK ERTELE", TjcFont::F8X16, p.text, p.surface, false, TjcAlign::CENTER);
+#else
+        tjcDrawText(131, 210, "Bas: 5 DK ERTELE", TjcFont::F8X16, p.text, p.surface, false, TjcAlign::CENTER);
+#endif
 
-        tjcFillRoundRect(254, 192, 190, 52, 8, p.surface);
-        tjcDrawRoundRect(254, 192, 190, 52, 8, p.accent);
-        tjcDrawText(349, 208, "Uzun: 5 DK ERTELE", TjcFont::F10X20, p.text, p.surface, false, TjcAlign::CENTER);
+        tjcFillRoundRect(254, 192, 190, 52, 8, p.err);
+#ifdef ESP_MUSE_PROTO
+        tjcDrawText(349, 210, "AI Uzun: DURDUR", TjcFont::F8X16, p.onAccent, p.err, false, TjcAlign::CENTER);
+#else
+        tjcDrawText(349, 208, "Uzun: DURDUR", TjcFont::F10X20, p.onAccent, p.err, false, TjcAlign::CENTER);
+#endif
         tjcUpdate();
         return;
     }

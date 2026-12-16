@@ -111,6 +111,8 @@ int16_t g_aiScrollLine = 0;
 uint32_t g_aiPttPressStartMs = 0;
 bool g_aiPttRecording = false;
 bool g_extPttRecording = false;
+uint32_t g_ringPttDownMs = 0;
+bool g_ringPttConsumed = false;
 bool g_globalPttActive = false;
 PageId g_globalPttReturnPage = PageId::CLOCK;
 bool g_globalPttResumeRadio = false;
@@ -190,6 +192,7 @@ void connectWifiWithUi() {
 #endif
     };
 
+    int8_t connectedCandIdx = -1;
     const uint8_t attempts = (candN > 0) ? candN : 1;
     for (uint8_t a = 0; a < attempts && WiFi.status() != WL_CONNECTED; ++a) {
         const char* trySsid = (candN > 0) ? g_cfg.savedWifis[cands[a].idx].ssid : g_cfg.ssid;
@@ -207,14 +210,74 @@ void connectWifiWithUi() {
             checkBootPortal();
             delay(120);
         }
+        if (WiFi.status() == WL_CONNECTED && candN > 0) {
+            connectedCandIdx = static_cast<int8_t>(cands[a].idx);
+        }
     }
 
     if (WiFi.status() == WL_CONNECTED) {
+        if (connectedCandIdx >= 0 && connectedCandIdx < wCnt) {
+            strlcpy(g_cfg.ssid, g_cfg.savedWifis[connectedCandIdx].ssid, sizeof(g_cfg.ssid));
+            strlcpy(g_cfg.pass, g_cfg.savedWifis[connectedCandIdx].pass, sizeof(g_cfg.pass));
+        }
         showSplash((String("deskhub.local • ") + WiFi.localIP().toString()).c_str());
         delay(800);
     } else {
+#ifdef DISPLAY_TJC_480X272
+        char detail[64];
+        if (wCnt > 1) {
+            snprintf(detail, sizeof(detail), "%u kayıtlı ağ denendi, bağlantı yok", static_cast<unsigned>(wCnt));
+        } else if (g_cfg.ssid[0] != '\0') {
+            snprintf(detail, sizeof(detail), "Ağ: %.24s erişilemedi", g_cfg.ssid);
+        } else {
+            strlcpy(detail, "Kayıtlı Wi-Fi ağı bulunamadı", sizeof(detail));
+        }
+
+        // Wait briefly for any held boot press release so warning isn't skipped by mistake
+        const uint32_t relWaitStart = millis();
+        while ((millis() - relWaitStart) < 400UL) {
+            bool anyDown = encoderIsButtonPressedNow();
+#ifdef ESP_MUSE_PROTO
+            anyDown = anyDown || extButtonsPoll(millis()).pttDown;
+#endif
+            if (!anyDown) break;
+            delay(20);
+        }
+
+        constexpr uint8_t WARN_SECS = 15;
+        uint8_t prevSecs = WARN_SECS;
+        uiTjcDrawWifiWarnScreen(detail, WARN_SECS, WARN_SECS, true);
+        const uint32_t warnStartMs = millis();
+        while ((millis() - warnStartMs) < (static_cast<uint32_t>(WARN_SECS) * 1000UL)) {
+            if (WiFi.status() == WL_CONNECTED) {
+                showSplash((String("deskhub.local • ") + WiFi.localIP().toString()).c_str());
+                delay(700);
+                return;
+            }
+            const uint32_t elapsed = millis() - warnStartMs;
+            const uint8_t remSecs = static_cast<uint8_t>(
+                constrain(static_cast<int32_t>(WARN_SECS) - static_cast<int32_t>(elapsed / 1000UL), 0, static_cast<int32_t>(WARN_SECS)));
+            if (remSecs != prevSecs) {
+                prevSecs = remSecs;
+                uiTjcDrawWifiWarnScreen(detail, remSecs, WARN_SECS, false);
+            }
+            bool openWifi = encoderIsButtonPressedNow();
+#ifdef ESP_MUSE_PROTO
+            if (extButtonsPoll(millis()).pttPressedEdge) openWifi = true;
+#endif
+            if (openWifi) {
+                delay(180);
+                runSetupPortal(g_cfg);
+                return;
+            }
+            delay(40);
+        }
+        uiTjcDrawWifiWarnScreen(detail, 0, WARN_SECS, false);
+        delay(120);
+#else
         showSplash("Wi-Fi bekleniyor (arka planda denenecek)");
         delay(900);
+#endif
     }
 }
 
@@ -413,6 +476,10 @@ void startRingingAlarm(int8_t idx, uint32_t now) {
     g_ringInvert = false;
     g_lastRingFlashMs = now;
     g_lastChimeMs = 0;
+#ifdef DISPLAY_TJC_480X272
+    g_ringPttDownMs = 0;
+    g_ringPttConsumed = false;
+#endif
 
     const AlarmItem& a = g_cfg.alarms[idx];
     const uint8_t startVol = a.fadeIn ? 20 : g_cfg.volume;
@@ -578,12 +645,12 @@ void handleEncoderEvent(const EncoderEvent& ev, uint32_t now) {
     const int8_t delta = (ev.type == EncoderEventType::CW) ? ev.steps
                        : ((ev.type == EncoderEventType::CCW) ? -ev.steps : 0);
 
-    // 1) Ringing alarm has highest priority
+    // 1) Ringing alarm has highest priority (consistent with AI PTT button: short=snooze, long=stop)
     if (g_ringingIdx >= 0) {
         if (ev.type == EncoderEventType::CLICK) {
-            stopRingingAlarm(false, now);
-        } else if (ev.type == EncoderEventType::LONG_PRESS || ev.type == EncoderEventType::DOUBLE_CLICK) {
             stopRingingAlarm(true, now);
+        } else if (ev.type == EncoderEventType::LONG_PRESS || ev.type == EncoderEventType::DOUBLE_CLICK) {
+            stopRingingAlarm(false, now);
         }
         return;
     }
@@ -1670,28 +1737,52 @@ void loop() {
         if (eb.volSteps != 0) {
             adjustVolumeBySteps(eb.volSteps, now);
         }
-        if (eb.pttPressedEdge && g_ringingIdx < 0 && !g_updatePromptOpen) {
-            if (g_page == PageId::NIGHT) {
-                g_nightWakeUntilMs = now + 120000UL;
-                g_page = PageId::CLOCK;
+        if (g_ringingIdx >= 0) {
+            if (eb.pttPressedEdge) {
+                g_ringPttDownMs = now;
+                g_ringPttConsumed = false;
             }
-            if (g_page != PageId::AI_CHAT) {
-                g_globalPttActive = true;
-                g_globalPttReturnPage = g_page;
-                g_globalPttResumeRadio = radioIsPlaying();
-                g_globalPttRadioIdx = g_cfg.radioActiveIdx;
-                g_globalPttActionChangedPage = false;
-                g_globalPttActionChangedRadio = false;
-                g_globalPttReturnAtMs = 0;
-                enterPage(PageId::AI_CHAT);
+            if (eb.pttDown && g_ringPttDownMs != 0 && !g_ringPttConsumed && (now - g_ringPttDownMs) >= 900UL) {
+                g_ringPttConsumed = true;
+                g_ringPttDownMs = 0;
+                stopRingingAlarm(false, now);
             }
-            g_extPttRecording = true;
-            g_aiScrollLine = 0;
-            aiStartRecording();
-        }
-        if (eb.pttReleasedEdge && g_extPttRecording) {
-            g_extPttRecording = false;
-            aiStopRecording(true);
+            if (eb.pttReleasedEdge) {
+                if (!g_ringPttConsumed && g_ringPttDownMs != 0) {
+                    g_ringPttDownMs = 0;
+                    stopRingingAlarm(true, now);
+                }
+                g_ringPttDownMs = 0;
+                g_ringPttConsumed = false;
+            }
+        } else {
+            if (!eb.pttDown) {
+                g_ringPttConsumed = false;
+                g_ringPttDownMs = 0;
+            }
+            if (eb.pttPressedEdge && !g_ringPttConsumed && !g_updatePromptOpen) {
+                if (g_page == PageId::NIGHT) {
+                    g_nightWakeUntilMs = now + 120000UL;
+                    g_page = PageId::CLOCK;
+                }
+                if (g_page != PageId::AI_CHAT) {
+                    g_globalPttActive = true;
+                    g_globalPttReturnPage = g_page;
+                    g_globalPttResumeRadio = radioIsPlaying();
+                    g_globalPttRadioIdx = g_cfg.radioActiveIdx;
+                    g_globalPttActionChangedPage = false;
+                    g_globalPttActionChangedRadio = false;
+                    g_globalPttReturnAtMs = 0;
+                    enterPage(PageId::AI_CHAT);
+                }
+                g_extPttRecording = true;
+                g_aiScrollLine = 0;
+                aiStartRecording();
+            }
+            if (eb.pttReleasedEdge && g_extPttRecording) {
+                g_extPttRecording = false;
+                aiStopRecording(true);
+            }
         }
     }
 #endif

@@ -5,6 +5,7 @@
 void uiTjcSplashRun();
 void uiTjcSplashStatus(const char* subText);
 void uiTjcDrawPortalScreen(const char* apName, const char* ipStr);
+void uiTjcDrawWifiWarnScreen(const char* detailText, uint8_t secsLeft, uint8_t totalSecs, bool fullRedraw = true);
 void uiTjcDrawOtaScreen(uint8_t pct, const char* msg);
 void uiTjcDrawUpdatePrompt(const FirmwareUpdateInfo& upd, uint8_t focusBtn);
 
