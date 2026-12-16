@@ -1,4 +1,4 @@
-# Ender 3 S1 TFT DeskHub (`v2.0.0`) — ESP MUSE Proto & ESP32 AI Bilgi İstasyonu, MP3 Radyo, WLED & Mobil Uygulama
+# Ender 3 S1 TFT DeskHub (`v2.0.1`) — ESP MUSE Proto & ESP32 AI Bilgi İstasyonu, MP3 Radyo, WLED & Mobil Uygulama
 
 <p align="center">
   <img src="https://img.shields.io/badge/Amiral%20Gemisi-ESP%20MUSE%20Proto%20v1.5%20(PSRAM)-00C2D1?style=for-the-badge&logo=espressif" alt="ESP MUSE Proto v1.5">
@@ -6,28 +6,28 @@
   <img src="https://img.shields.io/badge/AI%20Sesli%20Asistan-OpenAI%20%2B%20Gemini%20TTS-8B5CF6?style=for-the-badge" alt="AI Assistant">
   <img src="https://img.shields.io/badge/Mobil%20Uygulama-Expo%20iOS%20%26%20Android-2563EB?style=for-the-badge" alt="Expo Mobile App">
   <img src="https://img.shields.io/badge/UART-921600%20Baud%20USART%20HMI%20X2-2DD264?style=for-the-badge" alt="921600 Baud">
-  <img src="https://img.shields.io/badge/Release-v2.0.0%20OTA%20%26%20WebFlasher-FFA400?style=for-the-badge" alt="v2.0.0">
+  <img src="https://img.shields.io/badge/Release-v2.0.1%20OTA%20%26%20WebFlasher-FFA400?style=for-the-badge" alt="v2.0.1">
 </p>
 
 Creality **Ender 3 S1** yazıcılardan çıkan **4.3" `480×272` (`TJC4827X243_011N` / `P04`)** rotary encoder'lı ekran modülünü, stok DWIN kısıtlarını aşarak **özel `USART HMI X2` (`.tft`) + `921600` baud UART** üzerinden **RaspiAudio ESP MUSE Proto v1.5** (veya klasik **ESP32 DevKit + PCM5102A**) ile **Sesli Yapay Zeka Asistanına**, **MP3 İnternet Radyosuna**, **Doğal Stereo VU Metreli WLED Ambilight** kontrolcüsüne ve **iOS/Android Yerel Ağ Uygulamasına** dönüştüren eksiksiz açık kaynak proje.
 
-> 🌐 **[İnteraktif `v2.0.0` Wiki, Adım Adım Devre Kurulumu & Tek Tıkla USB Web Flasher → `cnlm3d.github.io/ender3-s1-tft-deskhub`](https://cnlm3d.github.io/ender3-s1-tft-deskhub/)**
+> 🌐 **[İnteraktif `v2.0.1` Wiki, Adım Adım Devre Kurulumu & Tek Tıkla USB Web Flasher → `cnlm3d.github.io/ender3-s1-tft-deskhub`](https://cnlm3d.github.io/ender3-s1-tft-deskhub/)**
 > Chrome veya Microsoft Edge üzerinden derleme yapmadan doğrudan USB kablosuyla hem **ESP MUSE Proto v1.5** hem de **ESP32 DevKit** yazılımını yükleyebilir, kablo şemasını adım adım inceleyebilirsiniz.
 
 ---
 
-## `v2.0.0` Yenilikleri — ESP MUSE Proto v1.5 Amiral Gemisi
+## `v2.0.1` Yenilikleri — ESP MUSE Proto v1.5 Amiral Gemisi
 
-`v2.0.0` sürümüyle birlikte **RaspiAudio ESP MUSE Proto v1.5** (`ESP32-WROVER + PSRAM`, dahili `MAX98357A` amfi/hoparlör, dahili I2S MEMS mikrofon, NeoPixel + LiPo pil ölçümü) projenin **varsayılan ana donanım platformu** (`muse_proto_ender3s1`) haline getirildi:
+`v2.0.x` sürümüyle birlikte **RaspiAudio ESP MUSE Proto v1.5** (`ESP32-WROVER + PSRAM`, dahili `MAX98357A` amfi/hoparlör, dahili I2S MEMS mikrofon, NeoPixel + LiPo pil ölçümü) projenin **varsayılan ana donanım platformu** (`muse_proto_ender3s1`) haline getirildi:
 
 | Yenilik | Özet Yetenek |
 |:---|:---|
 | 🎙️ **AI Bas-Konuş & Sesli Yanıt (OpenAI + Gemini)** | Dahili mikrofondan veya iOS/Android uygulamadan bas-konuş sesli soru; **Gemini `ListModels` otomatik model keşfi** + **OpenAI GPT/TTS** veya **Gemini Flash + Flash-TTS** ile hem ekranda yazılı özet hem hoparlörden sesli yanıt. Cihaz komutlarıyla radyo, alarm, LED ve saat teması sesle kontrol edilir. |
 | 🎚️ **Gerçek Pre-Volume dBFS Stereo VU & Otomatik WLED** | Ses düzeyi %5'te de olsa hoparlör sesinden bağımsız **RMS dBFS** dinamikleriyle ortadan-dışa (`center-out`) stereo VU metre. Radyo çalarken WLED otomatik VU moda geçer, radyo durunca Web UI'da seçili efekti geri yükler. |
-| ⏰ **Radyolu Fade-In Alarm, Brifing & Konuşan Saat** | Her alarm için özel zil veya seçili **radyo kanalı (`%20 → %100` `120 sn` yumuşak artış)**. Alarm durdurulduğunda **`%70` sesle karşılama + hava/piyasa/haber günlük brifingi**. Ayarlanan saat aralığında saat başı zil + sesli saat bildirimi (`Konuşan Saat`). |
+| ⏰ **Radyolu Fade-In Alarm, Brifing & Konuşan Saat** | Her alarm için özel zil veya seçili **radyo kanalı (`%20 → %100` `120 sn` yumuşak artış)**. Alarm durdurulduğunda **`%70` sesle karşılama + hava/piyasa/haber günlük brifingi**. Saat başında sade bildirim (*"Saat 15."*, `tam` kelimesiz) + `MAX98357A` DMA boşaltmalı sessiz kapatma (bildirim sonrası hışırtısız). |
 | 📱 **iOS & Android Mobil Uygulama (`mobile/`)** | Expo SDK 58 (React Native TypeScript) yerel ağ uygulaması: canlı durum paneli, radyo & 16 kanal yönetimi, telefondan sesli bas-konuş AI komutu (`POST /api/ai/audio`), WLED efektleri, alarm, parlaklık ve Wi-Fi yönetimi. |
-| 📡 **Çoklu Wi-Fi Hafızası (`6` Ağ + RSSI Failover)** | Ev/ofis arasında taşırken tekrar kurulum istemez. **`6` adede kadar** ağı NVS'te saklar, açılışta RSSI sinyaline göre en güçlü bilinen ağa bağlanır, bağlantı düşerse arka planda sıradakine geçer. |
-| 🎛️ **3 Harici Fiziksel Buton & 3D Buton Kaidesi** | Aktif-LOW (`INPUT_PULLUP`) **`VOL+` (`GPIO 14`)**, **`VOL−` (`GPIO 13`)** ve global **`AI Bas-Konuş` (`GPIO 0`)** pinleri (`Web UI` üzerinden değiştirilebilir) + [`enclosure/button_pod/`](enclosure/button_pod/README.md) altında **Tasarım A** desteksiz 3D kaide STL seti. |
+| 📡 **Çoklu Wi-Fi Hafızası (`6` Ağ) & `15 sn` Çevrimdışı Uyarı** | NVS çoklu ağ okuma düzeltildi (`6` ağa kadar kalıcı hatırlama, RSSI öncelikli bağlanma). Ağa bağlanamazsa `15 sn` geri sayımlı uyarı ekranı açılır — düğmeye basarak Wi-Fi ayarlarına geçilebilir, süre bitince çevrimdışı menüler açılır. |
+| 🎛️ **3 Harici Fiziksel Buton & 3D Buton Kaidesi** | Aktif-LOW **`VOL+` (`GPIO 14`)**, **`VOL−` (`GPIO 13`)** ve global **`AI Bas-Konuş` (`GPIO 0`)**; alarm çalarken **AI kısa bas = `5 dk Ertele`, uzun bas (`~0.9 sn`) = `Durdur + Brifing`** + [`enclosure/button_pod/`](enclosure/button_pod/README.md) **Tasarım A** STL seti. |
 | 💡 **Ekran Parlaklık Ayarı & Donanım Testi** | TJC ekran arka ışığı (`dim=`) Web UI ve mobilden ayarlanır; saf donanım doğrulama için ayrı `muse_proto_hwtest` PlatformIO hedefi içerir. |
 
 ---
@@ -140,18 +140,18 @@ Standart 30/38-pin **ESP32 DevKit** kullanan kurulumlar tam destekle devam etmek
 ### Harici Butonlar (`MUSE Proto` Varsayılan / Yapılandırılabilir)
 - **`VOL+` (`GPIO 14`):** Hangi ekranda olursa olsun sesi artırır (basılı tutunca seri artış).
 - **`VOL−` (`GPIO 13`):** Sesi azaltır.
-- **`AI PTT` (`GPIO 0`):** Herhangi bir ekrandayken basılı tutulduğunda AI Sesli Asistanı başlatıp mikrofonu dinler.
+- **`AI PTT` (`GPIO 0`):** Herhangi bir ekrandayken basılı tutulduğunda AI Sesli Asistanı başlatır; **alarm çalarken** kısa basınca **`5 dk Ertele`**, `~0.9 sn` basılı tutunca **`Durdur + %70 Brifing`** çalıştırır.
 
-> 💡 **Çoklu Wi-Fi & Kurulum Portalı:** Cihaz açılışta kayıtlı `6` Wi-Fi ağı arasından en güçlü (`RSSI`) olana otomatik bağlanır. Açılırken **Encoder butonuna** veya **`BOOT` (`GPIO 0`)** tuşuna ~1.5 sn basılı tutarsanız `ESP32-DeskHub` kurulum portalı açılır (`192.168.4.1`).
+> 💡 **Çoklu Wi-Fi & `15 sn` Çevrimdışı Uyarı:** Cihaz açılışta kayıtlı `6` Wi-Fi ağı arasından en güçlü (`RSSI`) olana otomatik bağlanır. Ağa bağlanamazsa `15 sn` geri sayımlı uyarı açılır (düğmeye basınca `192.168.4.1` Wi-Fi portalı, süre bitince çevrimdışı menüler açılır). Açılırken **Encoder butonuna** veya **`BOOT` (`GPIO 0`)** tuşuna ~1.5 sn basılı tutarak da portalı zorlayabilirsiniz.
 
 ---
 
 ## Hızlı Kurulum (2 Adım)
 
 ### Adım 1 — ESP Firmware Yükleme (En Hızlı: Tarayıcıdan Tek Tık)
-1. **[USB Web Flasher & `v2.0.0` Wiki](https://cnlm3d.github.io/ender3-s1-tft-deskhub/#flasher)** sayfasını **Chrome** veya **Edge** ile açın.
+1. **[USB Web Flasher & `v2.0.1` Wiki](https://cnlm3d.github.io/ender3-s1-tft-deskhub/#flasher)** sayfasını **Chrome** veya **Edge** ile açın.
 2. Kartınızı seçin (**ESP MUSE Proto v1.5** veya **ESP32 DevKit**) → USB ile bağlayıp **"USB ile Tarayıcıdan Yükle"** butonuna tıklayın.
-3. Hazır ikili dosyaları indirmek isterseniz **[GitHub Releases `v2.0.0`](https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/tag/v2.0.0)** sayfasından doğrudan `FULL_USB_0x0.bin`, `OTA.bin`, `deskhub.tft` ve `STL` paketini alabilirsiniz.
+3. Hazır ikili dosyaları indirmek isterseniz **[GitHub Releases `v2.0.1`](https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/tag/v2.0.1)** sayfasından doğrudan `FULL_USB_0x0.bin`, `OTA.bin`, `deskhub.tft` ve `STL` paketini alabilirsiniz.
 
 ### Adım 2 — Ekran `.tft` Yazılımını Yükleme (Sadece 1 Kez — 10 Saniye)
 1. Doğrudan [`tjc_hmi/deskhub.tft`](tjc_hmi/deskhub.tft) dosyasını (veya Releases'tan `deskhub.tft` — `513 KB`) indirin.
@@ -184,7 +184,7 @@ npx expo start
 
 - **Ana Kasa ([`enclosure/`](enclosure/README.md)):** `ender3_s1_tft_case.stl`, `ender3_s1_tft_case_lid.stl`, `ender3_s1_tft_base.stl` (`0.2 mm`, destek yok/minimal).
 - **Yeni — Kasa Üstü 3 Tuşlu Buton Kaidesi ([`enclosure/button_pod/`](enclosure/button_pod/README.md)):** `3 adet 6×6×3.1 mm` 4 bacaklı SMD switch (`VOL−`, `VOL+`, `AI Bas-Konuş`) için **PCB gerektirmeyen**, **sıfır destekli** Tasarım A STL seti (`deskhub_pod_base.stl`, `deskhub_pod_top.stl`, `deskhub_caps_set.stl`, `deskhub_ai_accent_ring.stl`) + parametrik [`generate_button_pod.py`](enclosure/button_pod/generate_button_pod.py).
-- **Tüm STL Paketi:** [Releases `v2.0.0` (`ender3_s1_deskhub_enclosure_and_button_pod_stl_v2.0.0.zip`)](https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/tag/v2.0.0)
+- **Tüm STL Paketi:** [Releases `v2.0.1` (`ender3_s1_deskhub_enclosure_and_button_pod_stl_v2.0.1.zip`)](https://github.com/CnLm3d/ender3-s1-tft-deskhub/releases/tag/v2.0.1)
 
 ---
 
